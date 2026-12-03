@@ -3,7 +3,7 @@ esphome:
   friendly_name: ESP32 Grosses Display
   project:
     name: stoppuhr.display2432
-    version: "0.2.1"
+    version: "0.2.2"
   on_boot:
     priority: -100
     then:
@@ -59,12 +59,16 @@ web_server:
     password: !secret web_password
 
 debug:
+  update_interval: 10s
 
 external_components:
   - source:
-      type: local
+      type: git
+      url: https://github.com/inputsammer/Display_ESP32_2432S028
+      ref: main
       path: components
     components: [display_ui, display_weather, xpt2046]
+    refresh: 1d
 
 display_ui:
 
@@ -254,8 +258,11 @@ sensor:
       - lambda: id(ui).dirty = true;
   - platform: uptime
     name: "Laufzeit"
+    id: uptime_sensor
     entity_category: diagnostic
-    update_interval: 60s
+    update_interval: 10s
+    on_value:
+      - lambda: id(ui).dirty = true;
   - platform: wifi_signal
     name: "WLAN Signal"
     entity_category: diagnostic
@@ -284,6 +291,31 @@ sensor:
     update_interval: 1s
     lambda: |-
       return id(weather).has_data() ? id(weather).temperature() : NAN;
+  - platform: debug
+    free:
+      id: heap_free
+      name: "Heap frei"
+      entity_category: diagnostic
+      on_value:
+        - lambda: id(ui).dirty = true;
+    min_free:
+      id: heap_min_free
+      name: "Heap Minimum frei"
+      entity_category: diagnostic
+      on_value:
+        - lambda: id(ui).dirty = true;
+    block:
+      id: heap_largest_block
+      name: "Heap groesster Block"
+      entity_category: diagnostic
+      on_value:
+        - lambda: id(ui).dirty = true;
+    cpu_frequency:
+      id: cpu_frequency
+      name: "CPU Frequenz"
+      entity_category: diagnostic
+      on_value:
+        - lambda: id(ui).dirty = true;
 
 text_sensor:
   - platform: template
@@ -304,6 +336,7 @@ text_sensor:
                          build_time + 11, build_time + 14)};
   - platform: template
     name: "Firmware Build"
+    id: firmware_build
     entity_category: diagnostic
     update_interval: 60s
     lambda: |-
@@ -312,10 +345,12 @@ text_sensor:
       return {build_time};
   - platform: version
     name: "ESPHome Version"
+    id: esphome_version
     hide_timestamp: true
     hide_hash: true
   - platform: debug
     reset_reason:
+      id: reset_reason_txt
       name: "Reset-Grund"
   - platform: wifi_info
     ip_address:
@@ -513,13 +548,81 @@ display:
     lambda: |-
       id(ui).dirty = false;
       const Color background(8, 16, 24), white(240, 244, 248);
-      const Color accent(0, 220, 200), muted(150, 170, 185), tile(22, 38, 50);
-      const Color alert(255, 170, 50);
+      const Color accent(0, 220, 200), muted(130, 155, 172), tile(18, 34, 47);
+      const Color alert(255, 170, 50), blue(85, 170, 255), green(110, 220, 150);
+      const Color border(38, 62, 76);
+      const Color icon_colors[] = {accent, alert, blue, green, blue, accent, white, alert, accent};
       it.fill(background);
       auto button = [&](int x, int y, int w, int h, const char *label, Color color) {
         it.filled_rectangle(x, y, w, h, tile);
+        it.rectangle(x, y, w, h, color);
+        it.filled_rectangle(x, y, 4, h, color);
+        it.printf(x + w / 2 + 2, y + h / 2, id(font_detail), white, TextAlign::CENTER, "%s", label);
+      };
+      auto panel = [&](int x, int y, int w, int h, Color color) {
+        it.filled_rectangle(x, y, w, h, tile);
+        it.rectangle(x, y, w, h, border);
         it.filled_rectangle(x, y, 3, h, color);
-        it.printf(x + w / 2, y + h / 2, id(font_label), color, TextAlign::CENTER, "%s", label);
+      };
+      auto draw_icon = [&](int kind, int cx, int cy, Color color) {
+        switch (kind) {
+          case 0:
+            it.circle(cx, cy + 2, 12, color);
+            it.line(cx, cy - 15, cx, cy - 10, color);
+            it.line(cx - 5, cy - 16, cx + 5, cy - 16, color);
+            it.line(cx, cy + 2, cx + 7, cy - 4, color);
+            it.line(cx, cy + 2, cx, cy - 6, color);
+            break;
+          case 1:
+            it.line(cx - 10, cy - 14, cx + 10, cy - 14, color);
+            it.line(cx - 10, cy + 14, cx + 10, cy + 14, color);
+            it.line(cx - 8, cy - 13, cx + 7, cy + 1, color);
+            it.line(cx + 8, cy - 13, cx - 7, cy + 1, color);
+            it.line(cx - 7, cy + 1, cx + 7, cy + 1, color);
+            it.line(cx - 8, cy + 13, cx + 8, cy + 13, color);
+            break;
+          case 2:
+            it.circle(cx, cy + 9, 7, color);
+            it.line(cx - 4, cy + 5, cx - 4, cy - 11, color);
+            it.line(cx + 4, cy + 5, cx + 4, cy - 11, color);
+            it.line(cx - 4, cy - 11, cx + 4, cy - 11, color);
+            it.line(cx, cy - 17, cx, cy - 11, color);
+            break;
+          case 3:
+            it.circle(cx, cy, 14, color);
+            it.line(cx, cy, cx, cy - 9, color);
+            it.line(cx, cy, cx + 8, cy + 5, color);
+            break;
+          case 4:
+            it.circle(cx - 7, cy + 1, 8, color);
+            it.circle(cx + 4, cy - 3, 10, color);
+            it.circle(cx + 14, cy + 2, 6, color);
+            it.line(cx - 14, cy + 9, cx + 16, cy + 9, color);
+            break;
+          case 5:
+            it.line(cx - 15, cy - 8, cx, cy + 3, color);
+            it.line(cx, cy + 3, cx + 15, cy - 8, color);
+            it.line(cx - 9, cy - 1, cx, cy + 7, color);
+            it.line(cx, cy + 7, cx + 9, cy - 1, color);
+            it.filled_circle(cx, cy + 12, 2, color);
+            break;
+          case 6:
+            it.rectangle(cx - 15, cy - 11, 30, 21, color);
+            it.line(cx, cy + 10, cx, cy + 15, color);
+            it.line(cx - 8, cy + 15, cx + 8, cy + 15, color);
+            it.line(cx - 10, cy - 5, cx + 10, cy - 5, color);
+            break;
+          case 7:
+            it.line(cx - 12, cy - 10, cx + 10, cy - 10, color);
+            it.line(cx + 10, cy - 10, cx - 10, cy + 10, color);
+            it.line(cx - 10, cy + 10, cx + 12, cy + 10, color);
+            break;
+          default:
+            it.circle(cx, cy, 14, color);
+            it.filled_circle(cx, cy - 7, 2, color);
+            it.line(cx, cy - 1, cx, cy + 9, color);
+            break;
+        }
       };
       if (id(ui).sleeping) {
         it.printf(160, 82, id(font_label), accent, TextAlign::TOP_CENTER, "Gute Nacht");
@@ -541,21 +644,34 @@ display:
       }
       const char *titles[] = {"Funktionen", "Stoppuhr", "Timer", "Temperatur",
                                "Datum / Uhrzeit", "Wetter Landshut", "Netzwerk",
-                               "Display", "Ruhezustand"};
+                               "Display", "Ruhezustand", "Systeminfo"};
       it.printf(10, 8, id(font_label), white, "%s", titles[id(ui).page]);
       if (id(ui).page == 0) {
         if (id(timer_running) || id(timer_done))
           it.printf(310, 12, id(font_detail), id(timer_done) ? alert : accent,
                     TextAlign::TOP_RIGHT, "%s", id(timer_done) ? "FERTIG" : "TIMER AN");
-        for (int i = 0; i < 8; ++i)
-          button(i % 2 == 0 ? 10 : 164, 38 + i / 2 * 46, 146, 40, titles[i + 1],
-                 i == 7 ? alert : accent);
+        it.line(10, 33, 310, 33, border);
+        for (int i = 0; i < 9; ++i) {
+          const int x = 10 + (i % 3) * 102;
+          const int y = 37 + (i / 3) * 65;
+          it.filled_rectangle(x, y, 96, 58, tile);
+          it.rectangle(x, y, 96, 58, border);
+          it.filled_rectangle(x, y, 96, 3, icon_colors[i]);
+          it.filled_circle(x + 48, y + 31, 20, Color(12, 25, 35));
+          draw_icon(i, x + 48, y + 30, icon_colors[i]);
+          if (i == 1 && (id(timer_running) || id(timer_done)))
+            it.filled_circle(x + 85, y + 12, 4, id(timer_done) ? alert : accent);
+        }
+        it.line(10, 232, 310, 232, border);
         return;
       }
-      button(232, 2, 78, 32, "Menue", muted);
+      it.rectangle(242, 3, 68, 28, border);
+      it.printf(276, 17, id(font_detail), accent, TextAlign::CENTER, "MENUE");
+      it.line(10, 36, 310, 36, border);
       switch (id(ui).page) {
         case 1: {
           uint32_t seconds = id(stopwatch_running) ? (millis() - id(stopwatch_start)) / 1000 : 0;
+          panel(14, 45, 292, 126, accent);
           it.printf(160, 55, id(font_large), accent, TextAlign::TOP_CENTER, "%02u:%02u:%02u",
                     (unsigned)(seconds / 3600), (unsigned)(seconds / 60 % 60),
                     (unsigned)(seconds % 60));
@@ -565,6 +681,7 @@ display:
           break;
         }
         case 2: {
+          panel(14, 43, 292, 82, alert);
           int32_t remaining = static_cast<int32_t>(id(timer_end) - millis());
           unsigned seconds = id(timer_running) ? (remaining > 0 ? (remaining + 999) / 1000 : 0) :
                              (id(timer_done) ? 0 : static_cast<unsigned>(id(timer_len).state));
@@ -580,6 +697,7 @@ display:
           break;
         }
         case 3:
+          panel(14, 46, 292, 124, blue);
           if (id(temp).has_state() && std::isfinite(id(temp).state))
             it.printf(160, 60, id(font_large), accent, TextAlign::TOP_CENTER, "%.1f C", id(temp).state);
           else {
@@ -589,6 +707,7 @@ display:
           button(10, 188, 300, 42, "Messung aktualisieren", accent);
           break;
         case 4: {
+          panel(14, 45, 292, 129, green);
           auto t = id(clock_time).now();
           if (t.is_valid()) {
             it.strftime(160, 55, id(font_large), accent, TextAlign::TOP_CENTER, "%H:%M:%S", t);
@@ -601,6 +720,7 @@ display:
           break;
         }
         case 5:
+          panel(14, 43, 292, 128, blue);
           if (id(weather).has_data())
             it.printf(160, 42, id(font_large), accent, TextAlign::TOP_CENTER,
                       "%.1f C", id(weather).temperature());
@@ -609,6 +729,7 @@ display:
           button(10, 188, 300, 42, "Aktualisieren", accent);
           break;
         case 6:
+          panel(10, 43, 300, 142, accent);
           it.printf(10, 48, id(font_detail), accent, "IP");
           it.printf(10, 65, id(font_label), white, "%.24s", id(ip_txt).state.c_str());
           it.printf(10, 102, id(font_detail), accent, "WLAN SSID");
@@ -619,15 +740,62 @@ display:
             it.printf(10, 193, id(font_detail), white, "%.34s", id(dns_txt).state.c_str() + 34);
           break;
         case 7:
+          panel(14, 43, 292, 132, accent);
           it.printf(10, 48, id(font_detail), muted, "V%s", id(firmware_version).state.c_str());
           it.printf(10, 70, id(font_detail), muted, "Querformat: %d Grad", id(flipped) ? 270 : 90);
           button(10, 100, 300, 44, "Touch neu kalibrieren", accent);
           button(10, 188, 300, 42, "Display 180 Grad drehen", accent);
           break;
         case 8:
+          panel(14, 46, 292, 125, alert);
           it.printf(160, 65, id(font_label), white, TextAlign::TOP_CENTER, "Wirklich schlafen?");
           it.printf(160, 109, id(font_detail), muted, TextAlign::TOP_CENTER, "Timer / Stoppuhr werden beendet.");
           it.printf(160, 136, id(font_detail), alert, TextAlign::TOP_CENTER, "Aufwecken nur per RESET / Strom.");
           button(10, 188, 300, 42, "Jetzt schlafen", alert);
           break;
+        case 9: {
+          panel(10, 42, 300, 42, accent);
+          it.printf(18, 46, id(font_label), accent, "V%s", id(firmware_version).state.c_str());
+          it.printf(18, 68, id(font_detail), white, "Build: %.19s", id(firmware_build).state.c_str());
+
+          const int card_x[] = {10, 112, 214};
+          const char *ram_labels[] = {"HEAP FREI", "MIN. FREI", "MAX. BLOCK"};
+          const float ram_values[] = {id(heap_free).state, id(heap_min_free).state,
+                                      id(heap_largest_block).state};
+          const bool ram_valid[] = {id(heap_free).has_state(), id(heap_min_free).has_state(),
+                                    id(heap_largest_block).has_state()};
+          for (int i = 0; i < 3; ++i) {
+            panel(card_x[i], 90, 96, 54, i == 0 ? accent : blue);
+            it.printf(card_x[i] + 8, 96, id(font_detail), muted, "%s", ram_labels[i]);
+            if (ram_valid[i] && std::isfinite(ram_values[i]))
+              it.printf(card_x[i] + 48, 119, id(font_label), white, TextAlign::CENTER,
+                        "%.0f KB", ram_values[i] / 1024.0f);
+            else
+              it.printf(card_x[i] + 48, 119, id(font_detail), muted, TextAlign::CENTER, "--");
+          }
+          panel(10, 150, 96, 37, alert);
+          it.printf(18, 153, id(font_detail), muted, "CPU LAST");
+          it.printf(18, 171, id(font_detail), white, "nicht verf.");
+          panel(112, 150, 96, 37, green);
+          it.printf(120, 153, id(font_detail), muted, "CPU TAKT");
+          if (id(cpu_frequency).has_state())
+            it.printf(120, 171, id(font_detail), white, "%.0f MHz",
+                      id(cpu_frequency).state / 1000000.0f);
+          else
+            it.printf(120, 171, id(font_detail), white, "-- MHz");
+          panel(214, 150, 96, 37, blue);
+          it.printf(222, 153, id(font_detail), muted, "FLASH");
+          it.printf(222, 171, id(font_detail), white, "4 MB gesamt");
+          if (id(uptime_sensor).has_state()) {
+            const uint32_t uptime = static_cast<uint32_t>(id(uptime_sensor).state);
+            it.printf(10, 194, id(font_detail), white, "Laufzeit: %ud %uh %um",
+                      uptime / 86400, uptime / 3600 % 24, uptime / 60 % 60);
+          }
+          it.printf(10, 212, id(font_detail), muted, "ESPHome: %s",
+                    id(esphome_version).state.c_str());
+          if (id(reset_reason_txt).has_state())
+            it.printf(310, 212, id(font_detail), muted, TextAlign::TOP_RIGHT,
+                      "Reset: %.17s", id(reset_reason_txt).state.c_str());
+          return;
+        }
       }

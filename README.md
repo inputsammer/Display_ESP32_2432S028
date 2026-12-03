@@ -1,12 +1,19 @@
 # ESP32-2432S028: Touch-Menue und Stoppuhr
 
-Separate ESPHome-Firmware **0.2.1** fuer das Zwei-USB-Board mit
+Separate ESPHome-Firmware **0.2.2** fuer das Zwei-USB-Board mit
 ESP32-D0WD-V3, 4 MB Flash, ILI9341 und XPT2046. Querformat 320 x 240.
 Die ESP32-C3- und historischen MicroPython-Projekte werden nicht veraendert.
 
-**Weiterentwicklung mit einer anderen KI:** [HANDOFF.md](HANDOFF.md) beschreibt
-die relevanten Dateien, den Arbeitsstand und die naechsten Benutzerwuensche
-(Icon-Menue und Systeminfo-Seite). Diese Wuensche sind noch nicht umgesetzt.
+Das Hauptmenue verwendet neun selbst gezeichnete Icons fuer die acht Funktionen
+und die Systeminfo. Funktionsseiten verwenden farbige Karten und klarere
+Bedienelemente. Die Systeminfo zeigt Firmware-/Build-Version, ESPHome-Version,
+CPU-Takt, freien und minimalen Heap, groessten freien Heap-Block, Laufzeit,
+Reset-Grund und 4 MB physische Flash-Groesse.
+
+Die Firmware misst keine CPU-Auslastung; deshalb zeigt die Info-Seite dafuer
+korrekt **nicht verfuegbar** statt einer erfundenen Prozentzahl. RAM-Werte
+beschreiben den ESPHome-Heap, nicht den gesamten physischen RAM. Die Flash-
+Anzeige nennt nur die konfigurierte Gesamtgroesse, nicht den belegten Anteil.
 
 Die am realen Display bestaetigte Testversion **0.1.0** bleibt unveraendert
 in `display-test-v0.1.0.yaml`; ihre Dokumentation steht in
@@ -16,8 +23,9 @@ Das vollstaendige Originalbackup wird separat lokal aufbewahrt, nicht im Git.
 ## Bedienung
 
 Beim ersten Start werden vier Touch-Punkte eingerichtet, danach erscheint
-das Hauptmenue mit acht grossen Feldern. Bei vorhandener Kalibrierung startet
-das Geraet direkt im Menue. Timer und Stoppuhr starten **nicht automatisch**.
+das Hauptmenue mit neun Icon-Kacheln in einem 3-x-3-Raster. Bei vorhandener
+Kalibrierung startet das Geraet direkt im Menue. Timer und Stoppuhr starten
+**nicht automatisch**.
 Das dunkle Instrumentenlayout uebernimmt die bestaetigten Farben und Fonts
 des Displaytests; grosse Messwerte, tuerkise Aktionen und orange Warnungen.
 
@@ -31,6 +39,7 @@ des Displaytests; grosse Messwerte, tuerkise Aktionen und orange Warnungen.
 | Netzwerk | Tatsaechliche IP-Adresse, WLAN-SSID und DNS-Server. Vollstaendige Werte auch in HA/Web. |
 | Display | Firmware-Version mit Buildsuffix, **Touch neu kalibrieren**, **Display 180 Grad drehen**. |
 | Ruhezustand | Bestaetigungsseite; erst **Jetzt schlafen** beendet Timer/Stoppuhr und schaltet nach 3 s Beleuchtung und Geraet aus. |
+| Systeminfo | Firmware-Version und Buildzeit, ESPHome-Version, CPU-Takt, CPU-Last-Hinweis, Heap-Messwerte, Laufzeit, Reset-Grund und Flash-Gesamtgroesse. |
 
 **Menue** oben rechts kehrt von jeder Funktionsseite zurueck. Timer und
 Stoppuhr laufen beim Seitenwechsel weiter. Ein laufender oder fertiger Timer
@@ -138,7 +147,7 @@ Firmenrichtlinien umgehen. Natives OTA verwendet `ota_password`.
 | Bedienung | Menue anzeigen, Touch kalibrieren, Touch kalibriert, Display gedreht, Hintergrundbeleuchtung, Deep Sleep, Neustart |
 | Diagnose | Status, Laufzeit, WLAN Signal, IP-Adresse, WLAN SSID, DNS-Server, Reset-Grund, Firmware Projekt, Firmware Version, Firmware Build, ESPHome Version |
 
-**Firmware Version** hat das Format `0.2.1+JJJJMMTT.HHMM`. Der Zusatz stammt
+**Firmware Version** hat das Format `0.2.2+JJJJMMTT.HHMM`. Der Zusatz stammt
 aus `App.get_build_time_string()` der kompilierten Firmware, **nicht** von
 NTP, Resetzeit oder der aktuellen Anzeigezeit. **Firmware Build** zeigt denselben
 eingebetteten Zeitpunkt mit Sekunden und Offset. Builds innerhalb einer Minute
@@ -203,8 +212,9 @@ HA-Geraet entsteht. Die Fallbackversion ist rein lokal und bietet keine HA-API.
 
 Portable C++-Tests in `tests\test_ui.cpp` pruefen die tatsaechliche
 Kalibrier-/Hitbox-Implementierung mit **synthetischen**, nicht gemessenen
-Touchwerten: alle acht Menueziele, Aktionen, Achsentausch/Spiegelung,
-Fehlkalibrierung, Drehung, Sleep-Sperre und Entprellung. Mit einem vorhandenen
+Touchwerten: alle neun Menueziele, Menueabstaende, Aktionen,
+Achsentausch/Spiegelung, Fehlkalibrierung, Drehung, Sleep-Sperre und
+Entprellung. Mit einem vorhandenen
 nativen C++17-Compiler kompilieren und das erzeugte Programm ausfuehren.
 Diese Tests ersetzen keine Touchpruefung am realen Display.
 
@@ -231,6 +241,7 @@ deaktiviert. Keine Logs, Zugangsdaten oder Firmwaredateien liegen im Git.
 
 | Datum | Version | Aenderung |
 |---|---|---|
+| 03.12.2026 | 0.2.2 | Icon-Menue im 3-x-3-Raster, ueberarbeitete Kartenansicht, Systeminfo mit ESPHome-Diagnosewerten. Konfiguration, Build und native Touchtests erfolgreich; CPU-Last bleibt als nicht verfuegbar gekennzeichnet. Noch nicht auf Hardware geprueft oder geflasht. |
 | 02.12.2026 | 0.2.1 | Nach Hardwarepruefung IRQ36 ohne unzulaessigen internen Pull-up initialisiert; interruptgesteuertes Touch ohne explizites Pollingintervall. Native Tests einschliesslich exakter 18-Pixel-Grenze. |
 | 02.12.2026 | 0.2.0 | Achtseitiges Touch-Hauptmenue; gefuehrte, gespeicherte Vierpunkt-Kalibrierung; Stoppuhr, gespeicherter Timer, Uhr/Datum, asynchrones Wetter, Netzwerk, Drehung, Sleep-Bestaetigung, HA/Web/OTA und optionale DS18B20-Anbindung. 0.1.0 unveraendert als Fallback gesichert. |
 | 02.12.2026 | 0.1.0 | Bestaetigter separater Displaytest: grosse Stoppuhr, BOOT-/Touch-Neustart, Rohwerte, Farbbalken und Build-Info. |

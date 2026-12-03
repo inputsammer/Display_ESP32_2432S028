@@ -89,12 +89,12 @@ struct UI {
     if (x < 0 || x >= 320 || y < 0 || y >= 240) return Action::NONE;
     if (page != 0 && x >= 232 && y < 36) { page = 0; return Action::NONE; }
     if (page == 0) {
-      if (x < 10 || x >= 310 || y < 38) return Action::NONE;
-      int row = (y - 38) / 46;
-      int col = x >= 164 ? 1 : 0;
-      if (row > 3 || (y - 38) % 46 >= 40 ||
-          (col == 0 && x >= 156)) return Action::NONE;
-      page = row * 2 + col + 1;
+      int row = y >= 37 && y < 95 ? 0 : y >= 102 && y < 160 ? 1 :
+                y >= 167 && y < 225 ? 2 : -1;
+      int col = x >= 10 && x < 106 ? 0 : x >= 112 && x < 208 ? 1 :
+                x >= 214 && x < 310 ? 2 : -1;
+      if (row < 0 || col < 0) return Action::NONE;
+      page = row * 3 + col + 1;
       return Action::NONE;
     }
     if (page == 2 && y >= 130 && y < 174) {

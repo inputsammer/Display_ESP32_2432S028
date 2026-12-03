@@ -8,11 +8,12 @@ Technik, Pins, Einrichtung, Bedienung und Hardwarebelege stehen im
 
 ## Aktueller Stand
 
-Die Hauptfirmware ist `display.yaml`, Version **0.2.1**. Dieser Stand wurde
-auf dem neuen ESP32 installiert. Die bisherige Auswahl zeigt acht beschriftete
-Felder. Ein Icon-Menue und eine eigene Systeminfo-Seite sind **noch nicht
-implementiert**. Die Version im Quelltext und die Git-Historie sind fuer
-spaetere Staende massgeblich.
+Die Hauptfirmware ist `display.yaml`, Version **0.2.2**. Die Software hat jetzt
+ein 3-x-3-Icon-Menue mit den acht Funktionen und einer Systeminfo-Seite. Die
+Funktionsseiten wurden mit farbigen Karten und Bedienelementen ueberarbeitet.
+ESPHome-Konfiguration, Firmware-Build und native Touchtests bestehen. Am Display
+ist 0.2.2 noch nicht geprueft; 0.2.1 bleibt der zuletzt auf Hardware bestaetigte
+Stand.
 
 | Datei | Aufgabe |
 |---|---|
@@ -25,42 +26,18 @@ spaetere Staende massgeblich.
 | `display-test-v0.1.0.yaml` | Unveraenderter, optisch vom Benutzer bevorzugter Displaytest |
 | `secrets.yaml.example` | Platzhalter fuer die rein lokale Einrichtung |
 
-## Naechster Benutzerwunsch
+## Systeminfo: Messgrenzen
 
-Der Benutzer findet die aktuelle Oberflaeche langweilig und bevorzugt
-die Optik der urspruenglichen Stoppuhr-Testseite. Gewuenscht sind:
+Die Seite zeigt Firmware-Version/Buildzeit, ESPHome-Version, CPU-Takt,
+freien und minimalen Heap, groessten freien Heap-Block, Laufzeit, Reset-Grund
+und die konfigurierte Flash-Gesamtgroesse von 4 MB. Die CPU-Auslastung wird
+nicht gemessen und erscheint deshalb als nicht verfuegbar. Heap-Werte sind
+keine prozentuale Auslastung des gesamten RAM; die Flash-Anzeige behauptet
+keine Messung des belegten Flashs. Keine Werte dazu erfinden.
 
-- Funktionsauswahl beim Start **mit Icons statt Textbeschriftungen**.
-- Ein Gestaltungsvorschlag, der sich sichtbar an der schoenen Testseite
-  orientiert, statt einfach die vorhandenen Textkacheln weiterzufuehren.
-- Eine eigene **Systeminfo-Seite**, insbesondere mit Firmware-Version
-  und CPU-Last sowie passenden weiteren Diagnosewerten.
-
-Diese Anforderungen beschreiben den naechsten Arbeitsumfang, keine bereits
-fertige Umsetzung. Ein konkreter visueller Entwurf wurde noch nicht ausgewaehlt.
-Zunaechst einen kurzen, konkreten Vorschlag vorstellen; die Frage nach einem
-Vorschlag nicht als Freigabe zum sofortigen Flashen interpretieren.
-
-## Gestaltungsvorschlag, nicht Benutzerentscheidung
-
-Als Ausgangspunkt eignet sich ein 3-x-3-Icon-Menue fuer die bisherigen acht
-Funktionen plus Systeminfo. Grosse, eindeutig erkennbare Symbole auf dunklem
-Hintergrund, ein tuerkiser Rahmen und klare Farbakzente greifen den Test auf.
-Geeignete Motive: Stoppuhr, Sanduhr, Thermometer, Uhr, Wetterwolke, WLAN,
-Display, Schlafsymbol und Info/Chip. Im Auswahlmenue keine Textlabels;
-Funktionsseiten duerfen weiterhin Titel, grosse Werte und Bedienhinweise haben.
-
-Icons muessen bei 320 x 240 Pixeln gut unterscheidbar und mit ausreichenden
-Touchflaechen bedienbar sein. Eigene gezeichnete Symbole oder passend lizenzierte
-Iconquellen verwenden; keine ungeklaerten Bildrechte oder neue externe Dienste.
-Anzeigegeometrie und Touchziele gemeinsam aendern, einschliesslich Drehung.
-
-Fuer Systeminfo sind Firmware-Version mit eingebettetem Buildsuffix,
-ESPHome-Version, CPU-Takt, freier Heap, Laufzeit und Reset-Grund sinnvoll.
-CPU-Takt ist **keine CPU-Last**. Nur tatsaechlich verfuegbare Messungen anzeigen:
-Loop-Zeit oder freie Speichermenge nicht als erfundene Last-Prozentzahl ausgeben.
-Falls eine belastbare CPU-Auslastungsmessung nicht verfuegbar ist, diese Grenze
-erklaeren und eine korrekt benannte Diagnosealternative vorschlagen.
+Vor einem Hardwareeinsatz zuerst ESPHome-Konfiguration und Build pruefen.
+Danach Icons, Touchziele und alle Seiten am Panel optisch und funktional
+testen, einschliesslich 180-Grad-Drehung. 0.2.2 wurde nicht geflasht.
 
 ## Grenzen und Abschluss
 

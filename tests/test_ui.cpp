@@ -33,17 +33,21 @@ int main() {
       return ui.touch(swapped ? 3900 - 15 * y : 100 + 10 * x,
                       swapped ? 200 + 10 * x : 200 + 15 * y, now, done, matrix);
     };
-    for (int page = 1; page <= 8; ++page) {
-      assert(touch(page % 2 == 1 ? 80 : 230, 58 + (page - 1) / 2 * 46) == Action::NONE);
+    const int menu_x[] = {58, 160, 262};
+    const int menu_y[] = {66, 131, 196};
+    assert(touch(108, 66) == Action::NONE);
+    assert(ui.page == 0);
+    for (int page = 1; page <= 9; ++page) {
+      assert(touch(menu_x[(page - 1) % 3], menu_y[(page - 1) / 3]) == Action::NONE);
       assert(ui.page == page);
       assert(touch(270, 18) == Action::NONE);
       assert(ui.page == 0);
     }
-    touch(80, 58);
+    touch(58, 66);
     assert(touch(160, 209) == Action::STOPWATCH);
     assert(touch(160, 150) == Action::NONE);
     touch(270, 18);
-    touch(230, 58);
+    touch(160, 66);
     assert(touch(80, 150) == Action::TIMER_MINUS);
     assert(touch(230, 150) == Action::TIMER_PLUS);
     assert(touch(80, 209) == Action::TIMER_START);
@@ -51,7 +55,7 @@ int main() {
     assert(touch(160, 209) == Action::NONE);
     touch(270, 18);
     ui.flipped = true;
-    touch(319 - 80, 239 - 58);
+    touch(319 - 58, 239 - 66);
     assert(ui.page == 1);
     assert(touch(319 - 160, 239 - 209) == Action::STOPWATCH);
     ui.sleeping = true;
@@ -74,7 +78,7 @@ int main() {
     UI ui;
     bool done = false;
     auto matrix = calibrate(ui, done, false);
-    ui.touch(900, 1070, 3000, done, matrix);
+    ui.touch(680, 1190, 3000, done, matrix);
     assert(ui.page == 1);
     assert(ui.touch(1700, 3335, 3050, done, matrix) == Action::NONE);
     assert(ui.touch(1700, 3335, 3250, done, matrix) == Action::STOPWATCH);
@@ -90,5 +94,5 @@ int main() {
     ui.touch(3060 + error * 10, 3440, 1750, done, matrix);
     assert(done == (error == 18));
   }
-  std::cout << "PASS: calibration, rejection, eight menu targets, actions, rotation, sleep, debounce\n";
+  std::cout << "PASS: calibration, rejection, nine menu targets, actions, rotation, sleep, debounce\n";
 }
