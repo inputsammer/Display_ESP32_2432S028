@@ -3,7 +3,7 @@ esphome:
   friendly_name: ESP32 Grosses Display
   project:
     name: stoppuhr.display2432
-    version: "0.2.2"
+    version: "0.3.0"
   on_boot:
     priority: -100
     then:
@@ -132,8 +132,37 @@ globals:
   - id: last_render_second
     type: uint32_t
     initial_value: '4294967295'
+  - id: last_touch_ms
+    type: uint32_t
+    initial_value: '0'
+  - id: applied_brightness
+    type: float
+    initial_value: '-1'
 
 number:
+  - platform: template
+    name: "Helligkeit"
+    id: brightness_pct
+    min_value: 5
+    max_value: 100
+    step: 5
+    initial_value: 100
+    restore_value: true
+    optimistic: true
+    unit_of_measurement: "%"
+    entity_category: config
+  - platform: template
+    name: "Abdunkeln nach"
+    id: dim_after
+    min_value: 0
+    max_value: 600
+    step: 5
+    initial_value: 0
+    restore_value: true
+    optimistic: true
+    unit_of_measurement: "s"
+    mode: box
+    entity_category: config
   - platform: template
     name: "Timer Dauer"
     id: timer_len
@@ -150,6 +179,12 @@ number:
       - lambda: id(ui).dirty = true;
 
 switch:
+  - platform: template
+    name: "Auto-Helligkeit"
+    id: auto_brightness
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
   - platform: template
     name: "Display gedreht"
     id: flip_sw
@@ -256,6 +291,19 @@ sensor:
     update_interval: never
     on_value:
       - lambda: id(ui).dirty = true;
+  - platform: adc
+    pin: GPIO34
+    id: ldr
+    name: "Umgebungslicht (LDR)"
+    attenuation: 12db
+    update_interval: 2s
+    unit_of_measurement: "V"
+    accuracy_decimals: 2
+    entity_category: diagnostic
+    filters:
+      - sliding_window_moving_average:
+          window_size: 5
+          send_every: 1
   - platform: uptime
     name: "Laufzeit"
     id: uptime_sensor
@@ -455,6 +503,26 @@ interval:
     then:
       - lambda: |-
           const uint32_t now = millis();
+          if (!id(ui).sleeping) {
+            float level = id(brightness_pct).state / 100.0f;
+            if (id(auto_brightness).state && !std::isnan(id(ldr).state)) {
+              // Dunkler Raum = hoher LDR-Wert; gemessen 0.15 V hell, 1.6 V dunkel
+              float dark = (id(ldr).state - 0.15f) / 1.45f;
+              dark = dark < 0.f ? 0.f : (dark > 1.f ? 1.f : dark);
+              level = 1.0f - 0.85f * dark;
+            }
+            const float dim_s = id(dim_after).state;
+            if (dim_s > 0 && id(ui).calibration_step < 0 &&
+                now - id(last_touch_ms) > static_cast<uint32_t>(dim_s * 1000.f))
+              level = level < 0.1f ? level : 0.1f;
+            if (std::fabs(level - id(applied_brightness)) > 0.01f) {
+              id(applied_brightness) = level;
+              auto call = id(backlight).turn_on();
+              call.set_brightness(level);
+              call.set_transition_length(0);
+              call.perform();
+            }
+          }
           if (id(timer_running) && static_cast<int32_t>(now - id(timer_end)) >= 0) {
             id(timer_running) = false;
             id(timer_done) = true;
@@ -488,6 +556,7 @@ touchscreen:
       y_max: 4095
     on_touch:
       - lambda: |-
+          id(last_touch_ms) = millis();
           bool was_calibrated = id(touch_calibrated);
           const auto action = id(ui).touch(touch.x_raw, touch.y_raw, millis(),
                                           id(touch_calibrated), id(touch_matrix));
