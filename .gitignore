@@ -1,0 +1,7 @@
+.esphome/
+secrets.yaml
+*.bin
+__pycache__/
+*.pyc
+*.exe
+*.o

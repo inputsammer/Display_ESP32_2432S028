@@ -1,0 +1,143 @@
+esphome:
+  name: esp32-display-test
+  friendly_name: ESP32 Grosses Display
+  project:
+    name: stoppuhr.display2432
+    version: "0.1.0"
+
+esp32:
+  board: esp32dev
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+
+spi:
+  - id: display_spi
+    clk_pin: GPIO14
+    mosi_pin: GPIO13
+  - id: touch_spi
+    clk_pin: GPIO25
+    mosi_pin: GPIO32
+    miso_pin: GPIO39
+
+output:
+  - platform: ledc
+    id: backlight_output
+    pin: GPIO21
+
+light:
+  - platform: monochromatic
+    id: backlight
+    name: "Hintergrundbeleuchtung"
+    output: backlight_output
+    restore_mode: ALWAYS_ON
+
+globals:
+  - id: stopwatch_start
+    type: uint32_t
+    initial_value: '0'
+  - id: touch_count
+    type: uint32_t
+    initial_value: '0'
+  - id: touch_x
+    type: int
+    initial_value: '0'
+  - id: touch_y
+    type: int
+    initial_value: '0'
+
+script:
+  - id: restart_stopwatch
+    then:
+      - lambda: |-
+          id(stopwatch_start) = millis();
+          ESP_LOGI("stopwatch", "Stoppuhr neu gestartet");
+      - component.update: screen
+
+binary_sensor:
+  - platform: gpio
+    id: boot_button
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on_off: 30ms
+    on_press:
+      - script.execute: restart_stopwatch
+
+touchscreen:
+  - platform: xpt2046
+    id: touch_panel
+    display: screen
+    spi_id: touch_spi
+    cs_pin: GPIO33
+    interrupt_pin: GPIO36
+    # Volle Rohwertspanne fuer den ersten Test; praezise Kalibrierung folgt.
+    calibration:
+      x_min: 0
+      x_max: 4095
+      y_min: 0
+      y_max: 4095
+    on_touch:
+      - lambda: |-
+          id(touch_count)++;
+          id(touch_x) = touch.x_raw;
+          id(touch_y) = touch.y_raw;
+          ESP_LOGI("touch_test", "Touch #%u: raw x=%d y=%d",
+                   (unsigned) id(touch_count), touch.x_raw, touch.y_raw);
+      - script.execute: restart_stopwatch
+
+font:
+  - file: "gfonts://Roboto"
+    id: font_large
+    size: 64
+    glyphs: "0123456789:"
+  - file: "gfonts://Roboto"
+    id: font_label
+    size: 20
+  - file: "gfonts://Roboto"
+    id: font_detail
+    size: 14
+
+display:
+  - platform: mipi_spi
+    id: screen
+    model: ILI9341
+    spi_id: display_spi
+    cs_pin: GPIO15
+    dc_pin: GPIO2
+    data_rate: 20MHz
+    dimensions:
+      width: 240
+      height: 320
+    rotation: 90
+    color_order: BGR
+    invert_colors: false
+    color_depth: 8
+    buffer_size: 100%
+    update_interval: 250ms
+    lambda: |-
+      const Color background(8, 16, 24);
+      const Color white(255, 255, 255);
+      const Color accent(0, 220, 200);
+      it.fill(background);
+      it.rectangle(0, 0, it.get_width(), it.get_height(), accent);
+      it.printf(160, 10, id(font_label), white, TextAlign::TOP_CENTER, "Stoppuhr - Displaytest");
+      uint32_t seconds = (millis() - id(stopwatch_start)) / 1000;
+      it.printf(160, 42, id(font_large), accent, TextAlign::TOP_CENTER, "%02u:%02u:%02u",
+                (unsigned) (seconds / 3600), (unsigned) ((seconds / 60) % 60),
+                (unsigned) (seconds % 60));
+      it.printf(160, 120, id(font_label), white, TextAlign::TOP_CENTER, "Touch / BOOT: Neustart");
+      it.printf(160, 152, id(font_detail), white, TextAlign::TOP_CENTER,
+                "Touch: %u | Rohwerte: %d / %d",
+                (unsigned) id(touch_count), id(touch_x), id(touch_y));
+      char build_time[esphome::Application::BUILD_TIME_STR_SIZE];
+      App.get_build_time_string(build_time);
+      it.printf(160, 178, id(font_detail), white, TextAlign::TOP_CENTER,
+                "V%s | %.16s", ESPHOME_PROJECT_VERSION, build_time);
+      it.filled_rectangle(10, 208, 100, 20, Color(255, 0, 0));
+      it.filled_rectangle(110, 208, 100, 20, Color(0, 255, 0));
+      it.filled_rectangle(210, 208, 100, 20, Color(0, 0, 255));

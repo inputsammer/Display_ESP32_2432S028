@@ -1,0 +1,633 @@
+esphome:
+  name: esp32-display-test
+  friendly_name: ESP32 Grosses Display
+  project:
+    name: stoppuhr.display2432
+    version: "0.2.1"
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(ui).flipped = id(flipped);
+          id(screen).set_rotation(id(flipped) ? display::DISPLAY_ROTATION_270_DEGREES :
+                                               display::DISPLAY_ROTATION_90_DEGREES);
+          if (!id(touch_calibrated) || !display_ui::UI::valid(id(touch_matrix))) {
+            id(touch_calibrated) = false;
+            id(flipped) = false;
+            id(ui).flipped = false;
+            id(screen).set_rotation(display::DISPLAY_ROTATION_90_DEGREES);
+            id(ui).calibrate();
+          }
+      - component.update: screen
+
+esp32:
+  board: esp32dev
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+preferences:
+  flash_write_interval: 3s
+
+api:
+  reboot_timeout: 0s
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s
+  ap:
+    ssid: !secret display_ap_ssid
+    password: !secret ap_password
+
+captive_portal:
+
+web_server:
+  port: 80
+  version: 3
+  auth:
+    username: !secret web_username
+    password: !secret web_password
+
+debug:
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [display_ui, display_weather, xpt2046]
+
+display_ui:
+
+display_weather:
+  id: weather
+
+spi:
+  - id: display_spi
+    clk_pin: GPIO14
+    mosi_pin: GPIO13
+  - id: touch_spi
+    clk_pin: GPIO25
+    mosi_pin: GPIO32
+    miso_pin: GPIO39
+
+output:
+  - platform: ledc
+    id: backlight_output
+    pin: GPIO21
+
+light:
+  - platform: monochromatic
+    id: backlight
+    name: "Hintergrundbeleuchtung"
+    output: backlight_output
+    restore_mode: ALWAYS_ON
+
+globals:
+  - id: ui
+    type: display_ui::UI
+  - id: touch_calibrated
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: touch_matrix
+    type: std::array<float, 6>
+    restore_value: true
+    initial_value: '{0, 0, 0, 0, 0, 0}'
+  - id: flipped
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: stopwatch_start
+    type: uint32_t
+    initial_value: '0'
+  - id: stopwatch_running
+    type: bool
+    initial_value: 'false'
+  - id: temperature_configured
+    type: bool
+    initial_value: 'false'
+  - id: timer_end
+    type: uint32_t
+    initial_value: '0'
+  - id: timer_running
+    type: bool
+    initial_value: 'false'
+  - id: timer_done
+    type: bool
+    initial_value: 'false'
+  - id: last_render_second
+    type: uint32_t
+    initial_value: '4294967295'
+
+number:
+  - platform: template
+    name: "Timer Dauer"
+    id: timer_len
+    min_value: 1
+    max_value: 600
+    step: 1
+    initial_value: 30
+    restore_value: true
+    optimistic: true
+    unit_of_measurement: "s"
+    mode: box
+    entity_category: config
+    on_value:
+      - lambda: id(ui).dirty = true;
+
+switch:
+  - platform: template
+    name: "Display gedreht"
+    id: flip_sw
+    restore_mode: DISABLED
+    lambda: return id(flipped);
+    turn_on_action:
+      - lambda: |-
+          if (id(ui).calibration_step >= 0) {
+            ESP_LOGW("display", "Drehung erst nach Touch-Kalibrierung moeglich");
+            return;
+          }
+          id(flipped) = true;
+          id(ui).flipped = true;
+          id(screen).set_rotation(display::DISPLAY_ROTATION_270_DEGREES);
+          id(ui).dirty = true;
+    turn_off_action:
+      - lambda: |-
+          id(flipped) = false;
+          id(ui).flipped = false;
+          id(screen).set_rotation(display::DISPLAY_ROTATION_90_DEGREES);
+          id(ui).dirty = true;
+
+button:
+  - platform: template
+    name: "Stoppuhr neu starten"
+    on_press:
+      - script.execute: restart_stopwatch
+  - platform: template
+    name: "Timer starten"
+    on_press:
+      - script.execute: timer_start
+  - platform: template
+    name: "Timer abbrechen"
+    on_press:
+      - script.execute: timer_cancel
+  - platform: template
+    name: "Wetter aktualisieren"
+    on_press:
+      - script.execute: fetch_weather
+  - platform: template
+    name: "Touch kalibrieren"
+    entity_category: config
+    on_press:
+      - script.execute: calibrate_touch
+  - platform: template
+    name: "Menue anzeigen"
+    on_press:
+      - lambda: |-
+          if (id(ui).calibration_step < 0 && !id(ui).sleeping) id(ui).page = 0;
+          id(ui).dirty = true;
+  - platform: template
+    name: "Deep Sleep"
+    on_press:
+      - script.execute: go_sleep
+  - platform: restart
+    name: "Neustart"
+
+binary_sensor:
+  - platform: template
+    name: "Timer laeuft"
+    id: timer_active
+    lambda: return id(timer_running);
+  - platform: template
+    name: "Timer fertig"
+    lambda: return id(timer_done);
+  - platform: template
+    name: "Touch kalibriert"
+    entity_category: diagnostic
+    lambda: return id(touch_calibrated);
+  - platform: status
+    name: "Status"
+  - platform: gpio
+    id: boot_button
+    internal: true
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on_off: 30ms
+    on_multi_click:
+      - timing:
+          - ON for at least 2s
+        then:
+          - script.execute: calibrate_touch
+      - timing:
+          - ON for at most 600ms
+          - OFF for at least 100ms
+        then:
+          - lambda: |-
+              if (id(ui).sleeping || id(ui).calibration_step >= 0) return;
+              if (id(ui).page == 1) id(restart_stopwatch).execute();
+              else id(ui).page = 0;
+              id(ui).dirty = true;
+
+sensor:
+  # No GPIO is assigned until a real DS18B20 connection is confirmed.
+  - platform: template
+    name: "Temperatur"
+    id: temp
+    device_class: temperature
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: never
+    on_value:
+      - lambda: id(ui).dirty = true;
+  - platform: uptime
+    name: "Laufzeit"
+    entity_category: diagnostic
+    update_interval: 60s
+  - platform: wifi_signal
+    name: "WLAN Signal"
+    entity_category: diagnostic
+    update_interval: 60s
+  - platform: template
+    name: "Timer Restzeit"
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    update_interval: 1s
+    lambda: |-
+      if (!id(timer_running)) return 0;
+      int32_t remaining = static_cast<int32_t>(id(timer_end) - millis());
+      return remaining > 0 ? (remaining + 999) / 1000 : 0;
+  - platform: template
+    name: "Stoppuhr"
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    update_interval: 1s
+    lambda: |-
+      return id(stopwatch_running) ? (millis() - id(stopwatch_start)) / 1000 : 0;
+  - platform: template
+    name: "Wetter Temperatur"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      return id(weather).has_data() ? id(weather).temperature() : NAN;
+
+text_sensor:
+  - platform: template
+    name: "Firmware Projekt"
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: return {ESPHOME_PROJECT_NAME};
+  - platform: template
+    name: "Firmware Version"
+    id: firmware_version
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: |-
+      char build_time[esphome::Application::BUILD_TIME_STR_SIZE];
+      App.get_build_time_string(build_time);
+      return {str_sprintf("%s+%.4s%.2s%.2s.%.2s%.2s", ESPHOME_PROJECT_VERSION,
+                         build_time, build_time + 5, build_time + 8,
+                         build_time + 11, build_time + 14)};
+  - platform: template
+    name: "Firmware Build"
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: |-
+      char build_time[esphome::Application::BUILD_TIME_STR_SIZE];
+      App.get_build_time_string(build_time);
+      return {build_time};
+  - platform: version
+    name: "ESPHome Version"
+    hide_timestamp: true
+    hide_hash: true
+  - platform: debug
+    reset_reason:
+      name: "Reset-Grund"
+  - platform: wifi_info
+    ip_address:
+      id: ip_txt
+      name: "IP-Adresse"
+      on_value:
+        - lambda: id(ui).dirty = true;
+    ssid:
+      id: ssid_txt
+      name: "WLAN SSID"
+      on_value:
+        - lambda: id(ui).dirty = true;
+    dns_address:
+      id: dns_txt
+      name: "DNS-Server"
+      on_value:
+        - lambda: id(ui).dirty = true;
+  - platform: template
+    name: "Wetter Text"
+    update_interval: 1s
+    lambda: return {id(weather).description()};
+  - platform: template
+    name: "Wetter Status"
+    update_interval: 1s
+    lambda: return {id(weather).status()};
+
+time:
+  - platform: sntp
+    id: clock_time
+    timezone: Europe/Berlin
+    servers:
+      - 0.de.pool.ntp.org
+      - 1.de.pool.ntp.org
+    on_time_sync:
+      - script.execute: fetch_weather
+
+script:
+  - id: restart_stopwatch
+    then:
+      - lambda: |-
+          if (id(ui).sleeping) return;
+          id(stopwatch_start) = millis();
+          id(stopwatch_running) = true;
+          id(ui).dirty = true;
+          ESP_LOGI("stopwatch", "Stoppuhr auf null gesetzt und gestartet");
+  - id: timer_start
+    then:
+      - lambda: |-
+          if (id(ui).sleeping) return;
+          id(timer_end) = millis() + static_cast<uint32_t>(id(timer_len).state) * 1000UL;
+          id(timer_running) = true;
+          id(timer_done) = false;
+          id(ui).dirty = true;
+          ESP_LOGI("timer", "Timer gestartet: %d s", static_cast<int>(id(timer_len).state));
+  - id: timer_cancel
+    then:
+      - lambda: |-
+          id(timer_running) = false;
+          id(timer_done) = false;
+          id(ui).dirty = true;
+          ESP_LOGI("timer", "Timer abgebrochen");
+  - id: fetch_weather
+    then:
+      - lambda: |-
+          if (!id(ui).sleeping) id(weather).request();
+          id(ui).dirty = true;
+  - id: refresh_temperature
+    then:
+      - lambda: |-
+          if (!id(temperature_configured))
+            ESP_LOGW("temperature", "Kein DS18B20 konfiguriert");
+          id(ui).dirty = true;
+  - id: calibrate_touch
+    then:
+      - lambda: |-
+          if (id(ui).sleeping) return;
+          id(flipped) = false;
+          id(ui).flipped = false;
+          id(screen).set_rotation(display::DISPLAY_ROTATION_90_DEGREES);
+          id(touch_calibrated) = false;
+          id(ui).calibrate();
+          ESP_LOGI("touch", "Gefuehrte Kalibrierung gestartet (4 Punkte)");
+  - id: go_sleep
+    mode: single
+    then:
+      - lambda: |-
+          id(ui).sleeping = true;
+          id(timer_running) = false;
+          id(stopwatch_running) = false;
+          id(ui).dirty = true;
+          ESP_LOGI("sleep", "Deep Sleep in 3 Sekunden; Aufwecken per RESET");
+      - component.update: screen
+      - delay: 3s
+      - light.turn_off: backlight
+      - deep_sleep.enter: ds
+
+deep_sleep:
+  id: ds
+
+interval:
+  - interval: 100ms
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          if (id(timer_running) && static_cast<int32_t>(now - id(timer_end)) >= 0) {
+            id(timer_running) = false;
+            id(timer_done) = true;
+            id(ui).dirty = true;
+            ESP_LOGI("timer", "Timer fertig");
+          }
+          if (id(weather).consume_changed()) id(ui).dirty = true;
+          const bool live_page = id(ui).calibration_step < 0 &&
+              (id(ui).page == 1 || id(ui).page == 2 || id(ui).page == 4);
+          if (live_page && now / 1000 != id(last_render_second)) id(ui).dirty = true;
+          if (id(ui).dirty && !id(ui).sleeping) {
+            id(last_render_second) = now / 1000;
+            id(screen).update();
+          }
+  - interval: 15min
+    then:
+      - script.execute: fetch_weather
+
+touchscreen:
+  - platform: xpt2046
+    id: touch_panel
+    display: screen
+    spi_id: touch_spi
+    cs_pin: GPIO33
+    interrupt_pin: GPIO36
+    # Normalized ESPHome coordinates are unused; UI maps raw values after calibration.
+    calibration:
+      x_min: 0
+      x_max: 4095
+      y_min: 0
+      y_max: 4095
+    on_touch:
+      - lambda: |-
+          bool was_calibrated = id(touch_calibrated);
+          const auto action = id(ui).touch(touch.x_raw, touch.y_raw, millis(),
+                                          id(touch_calibrated), id(touch_matrix));
+          ESP_LOGI("touch", "raw=%d/%d page=%d calibration_step=%d",
+                   touch.x_raw, touch.y_raw, id(ui).page, id(ui).calibration_step);
+          if (!was_calibrated && id(touch_calibrated))
+            ESP_LOGI("touch", "Kalibrierung erfolgreich, vierter Punkt innerhalb 18 Pixel");
+          switch (action) {
+            case display_ui::Action::STOPWATCH: id(restart_stopwatch).execute(); break;
+            case display_ui::Action::TIMER_START: id(timer_start).execute(); break;
+            case display_ui::Action::TIMER_CANCEL: id(timer_cancel).execute(); break;
+            case display_ui::Action::TIMER_MINUS:
+            case display_ui::Action::TIMER_PLUS: {
+              auto call = id(timer_len).make_call();
+              float value = id(timer_len).state +
+                  (action == display_ui::Action::TIMER_PLUS ? 1.f : -1.f);
+              call.set_value(std::max(1.f, std::min(600.f, value)));
+              call.perform();
+              break;
+            }
+            case display_ui::Action::WEATHER: id(fetch_weather).execute(); break;
+            case display_ui::Action::TEMPERATURE: id(refresh_temperature).execute(); break;
+            case display_ui::Action::FLIP: id(flip_sw).toggle(); break;
+            case display_ui::Action::CALIBRATE: id(calibrate_touch).execute(); break;
+            case display_ui::Action::SLEEP: id(go_sleep).execute(); break;
+            default: break;
+          }
+
+font:
+  - file: "gfonts://Roboto"
+    id: font_large
+    size: 48
+    glyphs: "0123456789:.- C"
+  - file: "gfonts://Roboto"
+    id: font_label
+    size: 20
+  - file: "gfonts://Roboto"
+    id: font_detail
+    size: 14
+
+display:
+  - platform: mipi_spi
+    id: screen
+    model: ILI9341
+    spi_id: display_spi
+    cs_pin: GPIO15
+    dc_pin: GPIO2
+    data_rate: 20MHz
+    dimensions:
+      width: 240
+      height: 320
+    rotation: 90
+    color_order: BGR
+    invert_colors: false
+    color_depth: 8
+    buffer_size: 100%
+    update_interval: never
+    lambda: |-
+      id(ui).dirty = false;
+      const Color background(8, 16, 24), white(240, 244, 248);
+      const Color accent(0, 220, 200), muted(150, 170, 185), tile(22, 38, 50);
+      const Color alert(255, 170, 50);
+      it.fill(background);
+      auto button = [&](int x, int y, int w, int h, const char *label, Color color) {
+        it.filled_rectangle(x, y, w, h, tile);
+        it.filled_rectangle(x, y, 3, h, color);
+        it.printf(x + w / 2, y + h / 2, id(font_label), color, TextAlign::CENTER, "%s", label);
+      };
+      if (id(ui).sleeping) {
+        it.printf(160, 82, id(font_label), accent, TextAlign::TOP_CENTER, "Gute Nacht");
+        it.printf(160, 122, id(font_detail), white, TextAlign::TOP_CENTER, "Aufwecken: RESET / Strom neu");
+        return;
+      }
+      if (id(ui).calibration_step >= 0) {
+        it.printf(160, 60, id(font_label), accent, TextAlign::TOP_CENTER, "Touch einrichten");
+        it.printf(160, 100, id(font_detail), white, TextAlign::TOP_CENTER,
+                  "Punkt %d / 4", id(ui).calibration_step + 1);
+        it.printf(160, 135, id(font_detail), white, TextAlign::TOP_CENTER, "%s",
+                  id(ui).calibration_message);
+        const int xs[] = {24, 296, 24, 296}, ys[] = {24, 24, 216, 216};
+        const int x = xs[id(ui).calibration_step], y = ys[id(ui).calibration_step];
+        it.circle(x, y, 12, accent);
+        it.line(x - 18, y, x + 18, y, white);
+        it.line(x, y - 18, x, y + 18, white);
+        return;
+      }
+      const char *titles[] = {"Funktionen", "Stoppuhr", "Timer", "Temperatur",
+                               "Datum / Uhrzeit", "Wetter Landshut", "Netzwerk",
+                               "Display", "Ruhezustand"};
+      it.printf(10, 8, id(font_label), white, "%s", titles[id(ui).page]);
+      if (id(ui).page == 0) {
+        if (id(timer_running) || id(timer_done))
+          it.printf(310, 12, id(font_detail), id(timer_done) ? alert : accent,
+                    TextAlign::TOP_RIGHT, "%s", id(timer_done) ? "FERTIG" : "TIMER AN");
+        for (int i = 0; i < 8; ++i)
+          button(i % 2 == 0 ? 10 : 164, 38 + i / 2 * 46, 146, 40, titles[i + 1],
+                 i == 7 ? alert : accent);
+        return;
+      }
+      button(232, 2, 78, 32, "Menue", muted);
+      switch (id(ui).page) {
+        case 1: {
+          uint32_t seconds = id(stopwatch_running) ? (millis() - id(stopwatch_start)) / 1000 : 0;
+          it.printf(160, 55, id(font_large), accent, TextAlign::TOP_CENTER, "%02u:%02u:%02u",
+                    (unsigned)(seconds / 3600), (unsigned)(seconds / 60 % 60),
+                    (unsigned)(seconds % 60));
+          it.printf(160, 128, id(font_detail), muted, TextAlign::TOP_CENTER,
+                    "%s", id(stopwatch_running) ? "Laeuft auch im Menue weiter" : "Bereit zum Start");
+          button(10, 188, 300, 42, "Auf null + starten", accent);
+          break;
+        }
+        case 2: {
+          int32_t remaining = static_cast<int32_t>(id(timer_end) - millis());
+          unsigned seconds = id(timer_running) ? (remaining > 0 ? (remaining + 999) / 1000 : 0) :
+                             (id(timer_done) ? 0 : static_cast<unsigned>(id(timer_len).state));
+          it.printf(160, 38, id(font_large), id(timer_done) ? alert : accent, TextAlign::TOP_CENTER,
+                    "%02u:%02u", seconds / 60, seconds % 60);
+          it.printf(160, 98, id(font_detail), id(timer_done) ? alert : muted, TextAlign::TOP_CENTER,
+                    "%s | Dauer: %d s", id(timer_done) ? "FERTIG" : id(timer_running) ? "Laeuft" : "Bereit",
+                    static_cast<int>(id(timer_len).state));
+          button(10, 130, 140, 44, "- 1 s", white);
+          button(170, 130, 140, 44, "+ 1 s", white);
+          button(10, 188, 140, 42, "Start", accent);
+          button(170, 188, 140, 42, "Abbruch", alert);
+          break;
+        }
+        case 3:
+          if (id(temp).has_state() && std::isfinite(id(temp).state))
+            it.printf(160, 60, id(font_large), accent, TextAlign::TOP_CENTER, "%.1f C", id(temp).state);
+          else {
+            it.printf(160, 70, id(font_label), muted, TextAlign::TOP_CENTER, "Kein Sensorwert");
+            it.printf(160, 110, id(font_detail), muted, TextAlign::TOP_CENTER, "DS18B20 optional: siehe README");
+          }
+          button(10, 188, 300, 42, "Messung aktualisieren", accent);
+          break;
+        case 4: {
+          auto t = id(clock_time).now();
+          if (t.is_valid()) {
+            it.strftime(160, 55, id(font_large), accent, TextAlign::TOP_CENTER, "%H:%M:%S", t);
+            it.strftime(160, 128, id(font_label), white, TextAlign::TOP_CENTER, "%d.%m.%Y", t);
+          } else {
+            it.printf(160, 65, id(font_large), muted, TextAlign::TOP_CENTER, "--:--:--");
+            it.printf(160, 128, id(font_label), muted, TextAlign::TOP_CENTER, "Warte auf NTP");
+          }
+          it.printf(160, 203, id(font_detail), muted, TextAlign::TOP_CENTER, "Europe/Berlin");
+          break;
+        }
+        case 5:
+          if (id(weather).has_data())
+            it.printf(160, 42, id(font_large), accent, TextAlign::TOP_CENTER,
+                      "%.1f C", id(weather).temperature());
+          it.printf(160, 103, id(font_label), white, TextAlign::TOP_CENTER, "%s", id(weather).description());
+          it.printf(160, 140, id(font_detail), muted, TextAlign::TOP_CENTER, "%s", id(weather).status());
+          button(10, 188, 300, 42, "Aktualisieren", accent);
+          break;
+        case 6:
+          it.printf(10, 48, id(font_detail), accent, "IP");
+          it.printf(10, 65, id(font_label), white, "%.24s", id(ip_txt).state.c_str());
+          it.printf(10, 102, id(font_detail), accent, "WLAN SSID");
+          it.printf(10, 119, id(font_detail), white, "%.32s", id(ssid_txt).state.c_str());
+          it.printf(10, 154, id(font_detail), accent, "DNS");
+          it.printf(10, 174, id(font_detail), white, "%.34s", id(dns_txt).state.c_str());
+          if (id(dns_txt).state.size() > 34)
+            it.printf(10, 193, id(font_detail), white, "%.34s", id(dns_txt).state.c_str() + 34);
+          break;
+        case 7:
+          it.printf(10, 48, id(font_detail), muted, "V%s", id(firmware_version).state.c_str());
+          it.printf(10, 70, id(font_detail), muted, "Querformat: %d Grad", id(flipped) ? 270 : 90);
+          button(10, 100, 300, 44, "Touch neu kalibrieren", accent);
+          button(10, 188, 300, 42, "Display 180 Grad drehen", accent);
+          break;
+        case 8:
+          it.printf(160, 65, id(font_label), white, TextAlign::TOP_CENTER, "Wirklich schlafen?");
+          it.printf(160, 109, id(font_detail), muted, TextAlign::TOP_CENTER, "Timer / Stoppuhr werden beendet.");
+          it.printf(160, 136, id(font_detail), alert, TextAlign::TOP_CENTER, "Aufwecken nur per RESET / Strom.");
+          button(10, 188, 300, 42, "Jetzt schlafen", alert);
+          break;
+      }

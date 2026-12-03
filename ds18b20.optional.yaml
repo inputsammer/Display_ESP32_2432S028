@@ -1,0 +1,26 @@
+# Include only after confirming a free, exposed GPIO and connecting one DS18B20.
+# Supply substitutions.ds18b20_pin explicitly; there is intentionally no default.
+one_wire:
+  - platform: gpio
+    pin: ${ds18b20_pin}
+    id: temperature_bus
+
+globals:
+  - id: !extend temperature_configured
+    initial_value: 'true'
+
+sensor:
+  - platform: dallas_temp
+    id: temperature_probe
+    one_wire_id: temperature_bus
+    internal: true
+    update_interval: 10s
+    on_value:
+      - sensor.template.publish:
+          id: temp
+          state: !lambda return x;
+
+script:
+  - id: !extend refresh_temperature
+    then:
+      - component.update: temperature_probe
