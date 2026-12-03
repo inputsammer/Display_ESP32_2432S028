@@ -4,6 +4,10 @@ Separate ESPHome-Firmware **0.2.1** fuer das Zwei-USB-Board mit
 ESP32-D0WD-V3, 4 MB Flash, ILI9341 und XPT2046. Querformat 320 x 240.
 Die ESP32-C3- und historischen MicroPython-Projekte werden nicht veraendert.
 
+**Weiterentwicklung mit einer anderen KI:** [HANDOFF.md](HANDOFF.md) beschreibt
+die relevanten Dateien, den Arbeitsstand und die naechsten Benutzerwuensche
+(Icon-Menue und Systeminfo-Seite). Diese Wuensche sind noch nicht umgesetzt.
+
 Die am realen Display bestaetigte Testversion **0.1.0** bleibt unveraendert
 in `display-test-v0.1.0.yaml`; ihre Dokumentation steht in
 `README-display-test-v0.1.0.md`. Sie braucht weder WLAN noch Secrets.
