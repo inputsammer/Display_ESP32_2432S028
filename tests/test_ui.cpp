@@ -54,6 +54,16 @@ int main() {
     assert(touch(230, 209) == Action::TIMER_CANCEL);
     assert(touch(160, 209) == Action::NONE);
     touch(270, 18);
+    touch(58, 196);
+    assert(ui.page == 7);
+    assert(touch(40, 60) == Action::BRIGHTNESS_MINUS);
+    assert(touch(270, 60) == Action::BRIGHTNESS_PLUS);
+    assert(touch(160, 60) == Action::NONE);
+    assert(touch(160, 97) == Action::AUTO_BRIGHTNESS);
+    assert(touch(160, 135) == Action::DIM_CYCLE);
+    assert(touch(160, 173) == Action::CALIBRATE);
+    assert(touch(160, 211) == Action::FLIP);
+    touch(270, 18);
     ui.flipped = true;
     touch(319 - 58, 239 - 66);
     assert(ui.page == 1);

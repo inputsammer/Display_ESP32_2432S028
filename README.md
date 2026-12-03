@@ -1,6 +1,6 @@
 # ESP32-2432S028: Touch-Menue und Stoppuhr
 
-Separate ESPHome-Firmware **0.3.0** fuer das Zwei-USB-Board mit
+Separate ESPHome-Firmware **0.4.0** fuer das Zwei-USB-Board mit
 ESP32-D0WD-V3, 4 MB Flash, ILI9341 und XPT2046. Querformat 320 x 240.
 Die ESP32-C3- und historischen MicroPython-Projekte werden nicht veraendert.
 
@@ -147,7 +147,7 @@ Firmenrichtlinien umgehen. Natives OTA verwendet `ota_password`.
 | Bedienung | Menue anzeigen, Touch kalibrieren, Touch kalibriert, Display gedreht, Hintergrundbeleuchtung, Deep Sleep, Neustart |
 | Diagnose | Status, Laufzeit, WLAN Signal, IP-Adresse, WLAN SSID, DNS-Server, Reset-Grund, Firmware Projekt, Firmware Version, Firmware Build, ESPHome Version |
 
-**Firmware Version** hat das Format `0.3.0+JJJJMMTT.HHMM`. Der Zusatz stammt
+**Firmware Version** hat das Format `0.4.0+JJJJMMTT.HHMM`. Der Zusatz stammt
 aus `App.get_build_time_string()` der kompilierten Firmware, **nicht** von
 NTP, Resetzeit oder der aktuellen Anzeigezeit. **Firmware Build** zeigt denselben
 eingebetteten Zeitpunkt mit Sekunden und Offset. Builds innerhalb einer Minute
@@ -246,3 +246,4 @@ deaktiviert. Keine Logs, Zugangsdaten oder Firmwaredateien liegen im Git.
 | 02.12.2026 | 0.2.0 | Achtseitiges Touch-Hauptmenue; gefuehrte, gespeicherte Vierpunkt-Kalibrierung; Stoppuhr, gespeicherter Timer, Uhr/Datum, asynchrones Wetter, Netzwerk, Drehung, Sleep-Bestaetigung, HA/Web/OTA und optionale DS18B20-Anbindung. 0.1.0 unveraendert als Fallback gesichert. |
 | 02.12.2026 | 0.1.0 | Bestaetigter separater Displaytest: grosse Stoppuhr, BOOT-/Touch-Neustart, Rohwerte, Farbbalken und Build-Info. |
 | 03.12.2026 | 0.3.0 | Einstellungen als HA-Entitaeten: Helligkeit (5-100 %), Auto-Helligkeit ueber den LDR (GPIO34, Annahme: hoher Wert = dunkel, mit Sensor *Umgebungslicht (LDR)* pruefen) und Abdunkeln nach Inaktivitaet (0 = aus; Touch weckt). Build erfolgreich; noch nicht auf Hardware geprueft. |
+| 03.12.2026 | 0.4.0 | Seite *Display* mit Einstellungen am Bildschirm: Helligkeit -/+ (5 %-Schritte), Auto-Helligkeit ein/aus, Abdunkeln (Aus/15/30/60/120/300 s), Kalibrierung und Drehung. LDR-Grenzen 0,15 V hell / 1,6 V dunkel. Native Touchtests und OTA-Update erfolgreich; Bedienung am Geraet noch nicht bestaetigt. |

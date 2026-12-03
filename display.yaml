@@ -3,7 +3,7 @@ esphome:
   friendly_name: ESP32 Grosses Display
   project:
     name: stoppuhr.display2432
-    version: "0.3.0"
+    version: "0.4.0"
   on_boot:
     priority: -100
     then:
@@ -151,6 +151,8 @@ number:
     optimistic: true
     unit_of_measurement: "%"
     entity_category: config
+    on_value:
+      - lambda: id(ui).dirty = true;
   - platform: template
     name: "Abdunkeln nach"
     id: dim_after
@@ -582,6 +584,26 @@ touchscreen:
             case display_ui::Action::FLIP: id(flip_sw).toggle(); break;
             case display_ui::Action::CALIBRATE: id(calibrate_touch).execute(); break;
             case display_ui::Action::SLEEP: id(go_sleep).execute(); break;
+            case display_ui::Action::BRIGHTNESS_MINUS:
+            case display_ui::Action::BRIGHTNESS_PLUS: {
+              auto call = id(brightness_pct).make_call();
+              float value = id(brightness_pct).state +
+                  (action == display_ui::Action::BRIGHTNESS_PLUS ? 5.f : -5.f);
+              call.set_value(std::max(5.f, std::min(100.f, value)));
+              call.perform();
+              break;
+            }
+            case display_ui::Action::AUTO_BRIGHTNESS: id(auto_brightness).toggle(); break;
+            case display_ui::Action::DIM_CYCLE: {
+              const float steps[] = {0, 15, 30, 60, 120, 300};
+              size_t next = 0;
+              for (size_t i = 0; i < 6; ++i)
+                if (steps[i] == id(dim_after).state) next = (i + 1) % 6;
+              auto call = id(dim_after).make_call();
+              call.set_value(steps[next]);
+              call.perform();
+              break;
+            }
             default: break;
           }
 
@@ -808,13 +830,31 @@ display:
           if (id(dns_txt).state.size() > 34)
             it.printf(10, 193, id(font_detail), white, "%.34s", id(dns_txt).state.c_str() + 34);
           break;
-        case 7:
-          panel(14, 43, 292, 132, accent);
-          it.printf(10, 48, id(font_detail), muted, "V%s", id(firmware_version).state.c_str());
-          it.printf(10, 70, id(font_detail), muted, "Querformat: %d Grad", id(flipped) ? 270 : 90);
-          button(10, 100, 300, 44, "Touch neu kalibrieren", accent);
-          button(10, 188, 300, 42, "Display 180 Grad drehen", accent);
+        case 7: {
+          const bool is_auto = id(auto_brightness).state;
+          const int pct = static_cast<int>(id(brightness_pct).state);
+          const int dim = static_cast<int>(id(dim_after).state);
+          it.filled_rectangle(10, 42, 300, 34, tile);
+          it.rectangle(10, 42, 300, 34, border);
+          it.filled_rectangle(10, 42, 4, 34, alert);
+          it.rectangle(10, 42, 80, 34, white);
+          it.rectangle(230, 42, 80, 34, white);
+          it.printf(50, 59, id(font_label), white, TextAlign::CENTER, "-");
+          it.printf(270, 59, id(font_label), white, TextAlign::CENTER, "+");
+          if (is_auto)
+            it.printf(160, 59, id(font_detail), muted, TextAlign::CENTER, "Helligkeit: Auto");
+          else
+            it.printf(160, 59, id(font_detail), white, TextAlign::CENTER, "Helligkeit: %d %%", pct);
+          button(10, 80, 300, 34, is_auto ? "Auto-Helligkeit: EIN" : "Auto-Helligkeit: AUS",
+                 is_auto ? green : muted);
+          char dim_label[32];
+          if (dim > 0) snprintf(dim_label, sizeof(dim_label), "Abdunkeln nach %d s", dim);
+          else snprintf(dim_label, sizeof(dim_label), "Abdunkeln: AUS");
+          button(10, 118, 300, 34, dim_label, dim > 0 ? blue : muted);
+          button(10, 156, 300, 34, "Touch neu kalibrieren", accent);
+          button(10, 194, 300, 34, id(flipped) ? "Drehung: 270 Grad (tippen)" : "Drehung: 90 Grad (tippen)", accent);
           break;
+        }
         case 8:
           panel(14, 46, 292, 125, alert);
           it.printf(160, 65, id(font_label), white, TextAlign::TOP_CENTER, "Wirklich schlafen?");

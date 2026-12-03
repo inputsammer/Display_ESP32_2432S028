@@ -7,7 +7,8 @@
 namespace display_ui {
 
 enum class Action { NONE, STOPWATCH, TIMER_START, TIMER_CANCEL, TIMER_MINUS,
-                    TIMER_PLUS, WEATHER, TEMPERATURE, FLIP, CALIBRATE, SLEEP };
+                    TIMER_PLUS, WEATHER, TEMPERATURE, FLIP, CALIBRATE, SLEEP,
+                    BRIGHTNESS_MINUS, BRIGHTNESS_PLUS, AUTO_BRIGHTNESS, DIM_CYCLE };
 
 struct UI {
   int page{0};
@@ -101,8 +102,19 @@ struct UI {
       if (x >= 10 && x < 150) return Action::TIMER_MINUS;
       if (x >= 170 && x < 310) return Action::TIMER_PLUS;
     }
-    if (page == 7 && y >= 100 && y < 144 && x >= 10 && x < 310)
-      return Action::CALIBRATE;
+    if (page == 7) {
+      if (x < 10 || x >= 310) return Action::NONE;
+      if (y >= 42 && y < 76) {
+        if (x < 90) return Action::BRIGHTNESS_MINUS;
+        if (x >= 230) return Action::BRIGHTNESS_PLUS;
+        return Action::NONE;
+      }
+      if (y >= 80 && y < 114) return Action::AUTO_BRIGHTNESS;
+      if (y >= 118 && y < 152) return Action::DIM_CYCLE;
+      if (y >= 156 && y < 190) return Action::CALIBRATE;
+      if (y >= 194 && y < 228) return Action::FLIP;
+      return Action::NONE;
+    }
     if (y < 188 || y >= 230) return Action::NONE;
     switch (page) {
       case 1: return x >= 10 && x < 310 ? Action::STOPWATCH : Action::NONE;
@@ -112,7 +124,6 @@ struct UI {
         break;
       case 3: return x >= 10 && x < 310 ? Action::TEMPERATURE : Action::NONE;
       case 5: return x >= 10 && x < 310 ? Action::WEATHER : Action::NONE;
-      case 7: return x >= 10 && x < 310 ? Action::FLIP : Action::NONE;
       case 8: return x >= 10 && x < 310 ? Action::SLEEP : Action::NONE;
     }
     return Action::NONE;
