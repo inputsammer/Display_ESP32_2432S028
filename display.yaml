@@ -3,7 +3,7 @@ esphome:
   friendly_name: ESP32 Grosses Display
   project:
     name: stoppuhr.display2432
-    version: "0.4.0"
+    version: "0.4.1"
   on_boot:
     priority: -100
     then:
@@ -119,7 +119,7 @@ globals:
     initial_value: 'false'
   - id: temperature_configured
     type: bool
-    initial_value: 'false'
+    initial_value: 'true'
   - id: timer_end
     type: uint32_t
     initial_value: '0'
@@ -282,8 +282,21 @@ binary_sensor:
               else id(ui).page = 0;
               id(ui).dirty = true;
 
+one_wire:
+  - platform: gpio
+    pin: GPIO27
+    id: temperature_bus
+
 sensor:
-  # No GPIO is assigned until a real DS18B20 connection is confirmed.
+  - platform: dallas_temp
+    id: temperature_probe
+    one_wire_id: temperature_bus
+    internal: true
+    update_interval: 10s
+    on_value:
+      - sensor.template.publish:
+          id: temp
+          state: !lambda return x;
   - platform: template
     name: "Temperatur"
     id: temp
@@ -469,10 +482,8 @@ script:
           id(ui).dirty = true;
   - id: refresh_temperature
     then:
-      - lambda: |-
-          if (!id(temperature_configured))
-            ESP_LOGW("temperature", "Kein DS18B20 konfiguriert");
-          id(ui).dirty = true;
+      - component.update: temperature_probe
+      - lambda: id(ui).dirty = true;
   - id: calibrate_touch
     then:
       - lambda: |-

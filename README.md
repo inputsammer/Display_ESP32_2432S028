@@ -93,7 +93,9 @@ Boardfamilie: https://lcdwizard.com/boards/cyd-2432s028-2usb-ili9341
 Die Displaypins wurden mit 0.1.0 praktisch erprobt; daraus folgt keine
 Pruefung beliebiger Zusatzanschluesse.
 
-**DS18B20 ist im Standardbuild deaktiviert.** GPIO4/16/17 sind keine freien
+**DS18B20 (ab 0.4.1) ist fest auf GPIO27 (Stecker CN1) konfiguriert.** Anschluss: VDD an 3,3 V, GND an GND, Data an GPIO27, 4,7 kOhm Pull-up zwischen Data und 3,3 V. Die folgenden Hinweise zur optionalen Einbindung gelten nur noch als Hintergrund.
+
+**Frueher: DS18B20 im Standardbuild deaktiviert.** GPIO4/16/17 sind keine freien
 Sensorpins. Es wird absichtlich kein unbestaetigter Ersatzpin vorgeschlagen.
 Erst nach Pruefung von Schaltplan, herausgefuehrtem Anschluss und tatsaechlicher
 Verdrahtung einen freien GPIO einsetzen:
