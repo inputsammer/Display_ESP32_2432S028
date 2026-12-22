@@ -8,10 +8,19 @@ namespace display_ui {
 
 enum class Action { NONE, STOPWATCH, TIMER_START, TIMER_CANCEL, TIMER_MINUS,
                     TIMER_PLUS, WEATHER, TEMPERATURE, FLIP, CALIBRATE, SLEEP,
-                    BRIGHTNESS_MINUS, BRIGHTNESS_PLUS, AUTO_BRIGHTNESS, DIM_CYCLE };
+                    BRIGHTNESS_MINUS, BRIGHTNESS_PLUS, AUTO_BRIGHTNESS, DIM_CYCLE,
+                    SLEEP_AFTER_CYCLE, WAKE_CYCLE, SLEEP_BLOCK, COVER_UP, COVER_DOWN };
 
 struct UI {
   int page{0};
+  int menu_page{0};
+  // Seitennummer je Menue-Kachel (0 = leer)
+  static int menu_entry(int mp, int i) {
+    static const int map[2][9] = {{4, 1, 2, 5, 3, 8, 11, 12, 7},
+                                  {9, 6, 0, 0, 0, 0, 0, 0, 0}};
+    return (mp < 0 || mp > 1 || i < 0 || i > 8) ? 0 : map[mp][i];
+  }
+  int arg{0};
   int calibration_step{-1};
   bool dirty{true};
   bool flipped{false};
@@ -90,13 +99,28 @@ struct UI {
     if (x < 0 || x >= 320 || y < 0 || y >= 240) return Action::NONE;
     if (page != 0 && x >= 232 && y < 36) { page = 0; return Action::NONE; }
     if (page == 0) {
+      if (x >= 232 && y < 36) { menu_page = 1 - menu_page; return Action::NONE; }
       int row = y >= 37 && y < 95 ? 0 : y >= 102 && y < 160 ? 1 :
                 y >= 167 && y < 225 ? 2 : -1;
       int col = x >= 10 && x < 106 ? 0 : x >= 112 && x < 208 ? 1 :
                 x >= 214 && x < 310 ? 2 : -1;
       if (row < 0 || col < 0) return Action::NONE;
-      page = row * 3 + col + 1;
+      const int index = row * 3 + col;
+      const int target = menu_entry(menu_page, index);
+      if (target > 0) page = target;
       return Action::NONE;
+    }
+    if (page == 12) {
+      if (x < 10 || x >= 310) return Action::NONE;
+      const int row = (y - 42) / 36;
+      if (y < 42 || row > 3 || (y - 42) % 36 >= 32) return Action::NONE;
+      arg = row;
+      if (row < 3) {
+        if (x >= 140 && x < 225) return Action::COVER_UP;
+        if (x >= 230) return Action::COVER_DOWN;
+        return Action::NONE;
+      }
+      return x < 155 ? Action::COVER_UP : x >= 165 ? Action::COVER_DOWN : Action::NONE;
     }
     if (page == 2 && y >= 130 && y < 174) {
       if (x >= 10 && x < 150) return Action::TIMER_MINUS;
@@ -111,8 +135,16 @@ struct UI {
       }
       if (y >= 80 && y < 114) return Action::AUTO_BRIGHTNESS;
       if (y >= 118 && y < 152) return Action::DIM_CYCLE;
-      if (y >= 156 && y < 190) return Action::CALIBRATE;
-      if (y >= 194 && y < 228) return Action::FLIP;
+      if (y >= 156 && y < 190) return x < 160 ? Action::CALIBRATE : Action::FLIP;
+      if (y >= 194 && y < 228) { page = 10; return Action::NONE; }
+      return Action::NONE;
+    }
+    if (page == 10) {
+      if (x < 10 || x >= 310) return Action::NONE;
+      if (y >= 42 && y < 76) return Action::SLEEP_AFTER_CYCLE;
+      if (y >= 80 && y < 114) return Action::WAKE_CYCLE;
+      if (y >= 118 && y < 152) return Action::SLEEP_BLOCK;
+      if (y >= 156 && y < 190) { page = 8; return Action::NONE; }
       return Action::NONE;
     }
     if (y < 188 || y >= 230) return Action::NONE;

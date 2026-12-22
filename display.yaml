@@ -3,10 +3,19 @@ esphome:
   friendly_name: ESP32 Grosses Display
   project:
     name: stoppuhr.display2432
-    version: "0.4.1"
+    version: "0.6.1"
   on_boot:
-    priority: -100
     then:
+      - lambda: |-
+          gpio_deep_sleep_hold_dis();
+          gpio_hold_dis(GPIO_NUM_21);
+          id(wake_timer) = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+          if (id(wake_timer)) ESP_LOGI("sleep", "Timer-Aufwachen: Messwerte senden, dann wieder schlafen");
+      - if:
+          condition:
+            lambda: return id(wake_timer);
+          then:
+            - light.turn_off: backlight
       - lambda: |-
           id(ui).flipped = id(flipped);
           id(screen).set_rotation(id(flipped) ? display::DISPLAY_ROTATION_270_DEGREES :
@@ -34,12 +43,17 @@ preferences:
 
 api:
   reboot_timeout: 0s
+  homeassistant_services: true
   encryption:
     key: !secret api_key
 
 ota:
   - platform: esphome
     password: !secret ota_password
+    on_begin:
+      - lambda: id(ota_active) = true;
+    on_error:
+      - lambda: id(ota_active) = false;
 
 wifi:
   ssid: !secret wifi_ssid
@@ -138,8 +152,41 @@ globals:
   - id: applied_brightness
     type: float
     initial_value: '-1'
+  - id: ota_active
+    type: bool
+    initial_value: 'false'
+  - id: wake_timer
+    type: bool
+    initial_value: 'false'
+  - id: sleep_pending
+    type: bool
+    initial_value: 'false'
 
 number:
+  - platform: template
+    name: "Deep Sleep nach"
+    id: sleep_after
+    min_value: 0
+    max_value: 3600
+    step: 30
+    initial_value: 300
+    restore_value: true
+    optimistic: true
+    unit_of_measurement: "s"
+    mode: box
+    entity_category: config
+  - platform: template
+    name: "Aufwachen alle"
+    id: wake_interval
+    min_value: 1
+    max_value: 240
+    step: 1
+    initial_value: 15
+    restore_value: true
+    optimistic: true
+    unit_of_measurement: "min"
+    mode: box
+    entity_category: config
   - platform: template
     name: "Helligkeit"
     id: brightness_pct
@@ -181,6 +228,12 @@ number:
       - lambda: id(ui).dirty = true;
 
 switch:
+  - platform: template
+    name: "Sleep verhindern"
+    id: sleep_block
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
   - platform: template
     name: "Auto-Helligkeit"
     id: auto_brightness
@@ -431,6 +484,42 @@ text_sensor:
       name: "DNS-Server"
       on_value:
         - lambda: id(ui).dirty = true;
+  - platform: homeassistant
+    id: waste_rest
+    entity_id: sensor.waste_collection_schedule_restmull
+    internal: true
+    on_value:
+      - lambda: id(ui).dirty = true;
+  - platform: homeassistant
+    id: waste_gelb
+    entity_id: sensor.waste_collection_schedule_gelber_sack
+    internal: true
+    on_value:
+      - lambda: id(ui).dirty = true;
+  - platform: homeassistant
+    id: waste_papier
+    entity_id: sensor.waste_collection_schedule_papier
+    internal: true
+    on_value:
+      - lambda: id(ui).dirty = true;
+  - platform: homeassistant
+    id: cover_1
+    entity_id: cover.og_arbeitszimmer_rollo_steuerung_rollo_1
+    internal: true
+    on_value:
+      - lambda: id(ui).dirty = true;
+  - platform: homeassistant
+    id: cover_2
+    entity_id: cover.og_arbeitszimmer_rollo_steuerung_rollo_2
+    internal: true
+    on_value:
+      - lambda: id(ui).dirty = true;
+  - platform: homeassistant
+    id: cover_3
+    entity_id: cover.og_arbeitszimmer_rollo_steuerung_rollo_3
+    internal: true
+    on_value:
+      - lambda: id(ui).dirty = true;
   - platform: template
     name: "Wetter Text"
     update_interval: 1s
@@ -451,6 +540,36 @@ time:
       - script.execute: fetch_weather
 
 script:
+  - id: cover_cmd
+    parameters:
+      idx: int
+      up: bool
+    then:
+      - if:
+          condition:
+            lambda: return up;
+          then:
+            - homeassistant.action:
+                action: cover.open_cover
+                data:
+                  entity_id: !lambda |-
+                    static const char *ids[] = {
+                        "cover.og_arbeitszimmer_rollo_steuerung_rollo_1",
+                        "cover.og_arbeitszimmer_rollo_steuerung_rollo_2",
+                        "cover.og_arbeitszimmer_rollo_steuerung_rollo_3",
+                        "cover.og_arbeitszimmer_rollo_steuerung_rollo_1,cover.og_arbeitszimmer_rollo_steuerung_rollo_2,cover.og_arbeitszimmer_rollo_steuerung_rollo_3"};
+                    return std::string(ids[idx < 0 ? 0 : idx > 3 ? 3 : idx]);
+          else:
+            - homeassistant.action:
+                action: cover.close_cover
+                data:
+                  entity_id: !lambda |-
+                    static const char *ids[] = {
+                        "cover.og_arbeitszimmer_rollo_steuerung_rollo_1",
+                        "cover.og_arbeitszimmer_rollo_steuerung_rollo_2",
+                        "cover.og_arbeitszimmer_rollo_steuerung_rollo_3",
+                        "cover.og_arbeitszimmer_rollo_steuerung_rollo_1,cover.og_arbeitszimmer_rollo_steuerung_rollo_2,cover.og_arbeitszimmer_rollo_steuerung_rollo_3"};
+                    return std::string(ids[idx < 0 ? 0 : idx > 3 ? 3 : idx]);
   - id: restart_stopwatch
     then:
       - lambda: |-
@@ -502,21 +621,53 @@ script:
           id(timer_running) = false;
           id(stopwatch_running) = false;
           id(ui).dirty = true;
-          ESP_LOGI("sleep", "Deep Sleep in 3 Sekunden; Aufwecken per RESET");
+          ESP_LOGI("sleep", "Deep Sleep in 2 Sekunden; Aufwecken per Touch oder RESET");
       - component.update: screen
-      - delay: 3s
+      - delay: 2s
       - light.turn_off: backlight
+      - delay: 100ms
+      - lambda: |-
+          gpio_reset_pin(GPIO_NUM_21);
+          gpio_set_direction(GPIO_NUM_21, GPIO_MODE_OUTPUT);
+          gpio_set_level(GPIO_NUM_21, 0);
+          gpio_hold_en(GPIO_NUM_21);
+          gpio_deep_sleep_hold_en();
       - deep_sleep.enter: ds
+  - id: auto_deep_sleep
+    mode: single
+    then:
+      - lambda: |-
+          id(sleep_pending) = true;
+          id(timer_running) = false;
+          id(stopwatch_running) = false;
+          ESP_LOGI("sleep", "Deep Sleep fuer %d min", static_cast<int>(id(wake_interval).state));
+      - delay: 1s
+      - light.turn_off: backlight
+      - delay: 100ms
+      - lambda: |-
+          gpio_reset_pin(GPIO_NUM_21);
+          gpio_set_direction(GPIO_NUM_21, GPIO_MODE_OUTPUT);
+          gpio_set_level(GPIO_NUM_21, 0);
+          gpio_hold_en(GPIO_NUM_21);
+          gpio_deep_sleep_hold_en();
+      - deep_sleep.enter:
+          id: ds
+          sleep_duration: !lambda return static_cast<uint32_t>(id(wake_interval).state) * 60000UL;
 
 deep_sleep:
   id: ds
+  wakeup_pin:
+    number: GPIO36
+    inverted: true
+    allow_other_uses: true
+  wakeup_pin_mode: INVERT_WAKEUP
 
 interval:
   - interval: 100ms
     then:
       - lambda: |-
           const uint32_t now = millis();
-          if (!id(ui).sleeping) {
+          if (!id(ui).sleeping && !id(wake_timer)) {
             float level = id(brightness_pct).state / 100.0f;
             if (id(auto_brightness).state && !std::isnan(id(ldr).state)) {
               // Dunkler Raum = hoher LDR-Wert; gemessen 0.15 V hell, 1.6 V dunkel
@@ -543,6 +694,20 @@ interval:
             ESP_LOGI("timer", "Timer fertig");
           }
           if (id(weather).consume_changed()) id(ui).dirty = true;
+          if (!id(sleep_pending) && !id(ota_active) && !id(sleep_block).state &&
+              !id(ui).sleeping) {
+            bool go = false;
+            if (id(wake_timer)) {
+              const bool online = api::global_api_server->is_connected();
+              go = (online && now > 30000) || now > 90000;
+            } else if (id(sleep_after).state > 0 && id(ui).calibration_step < 0 &&
+                       !id(timer_running) && !id(stopwatch_running)) {
+              const uint32_t limit_ms =
+                  static_cast<uint32_t>((id(dim_after).state + id(sleep_after).state) * 1000.f);
+              go = now - id(last_touch_ms) > limit_ms;
+            }
+            if (go) id(auto_deep_sleep).execute();
+          }
           const bool live_page = id(ui).calibration_step < 0 &&
               (id(ui).page == 1 || id(ui).page == 2 || id(ui).page == 4);
           if (live_page && now / 1000 != id(last_render_second)) id(ui).dirty = true;
@@ -560,7 +725,9 @@ touchscreen:
     display: screen
     spi_id: touch_spi
     cs_pin: GPIO33
-    interrupt_pin: GPIO36
+    interrupt_pin:
+      number: GPIO36
+      allow_other_uses: true
     # Normalized ESPHome coordinates are unused; UI maps raw values after calibration.
     calibration:
       x_min: 0
@@ -570,6 +737,7 @@ touchscreen:
     on_touch:
       - lambda: |-
           id(last_touch_ms) = millis();
+          id(wake_timer) = false;
           bool was_calibrated = id(touch_calibrated);
           const auto action = id(ui).touch(touch.x_raw, touch.y_raw, millis(),
                                           id(touch_calibrated), id(touch_matrix));
@@ -615,6 +783,35 @@ touchscreen:
               call.perform();
               break;
             }
+            case display_ui::Action::SLEEP_BLOCK: id(sleep_block).toggle(); id(ui).dirty = true; break;
+            case display_ui::Action::SLEEP_AFTER_CYCLE: {
+              const float steps[] = {0, 30, 60, 120, 300, 600};
+              size_t next = 0;
+              for (size_t i = 0; i < 6; ++i)
+                if (steps[i] == id(sleep_after).state) next = (i + 1) % 6;
+              auto call = id(sleep_after).make_call();
+              call.set_value(steps[next]);
+              call.perform();
+              id(ui).dirty = true;
+              break;
+            }
+            case display_ui::Action::WAKE_CYCLE: {
+              const float steps[] = {5, 15, 30, 60, 120};
+              size_t next = 0;
+              for (size_t i = 0; i < 5; ++i)
+                if (steps[i] == id(wake_interval).state) next = (i + 1) % 5;
+              auto call = id(wake_interval).make_call();
+              call.set_value(steps[next]);
+              call.perform();
+              id(ui).dirty = true;
+              break;
+            }
+            case display_ui::Action::COVER_UP:
+              id(cover_cmd).execute(id(ui).arg, true);
+              break;
+            case display_ui::Action::COVER_DOWN:
+              id(cover_cmd).execute(id(ui).arg, false);
+              break;
             default: break;
           }
 
@@ -653,7 +850,7 @@ display:
       const Color accent(0, 220, 200), muted(130, 155, 172), tile(18, 34, 47);
       const Color alert(255, 170, 50), blue(85, 170, 255), green(110, 220, 150);
       const Color border(38, 62, 76);
-      const Color icon_colors[] = {accent, alert, blue, green, blue, accent, white, alert, accent};
+      const Color icon_colors[] = {accent, alert, blue, green, blue, accent, white, alert, accent, green, blue};
       it.fill(background);
       auto button = [&](int x, int y, int w, int h, const char *label, Color color) {
         it.filled_rectangle(x, y, w, h, tile);
@@ -719,6 +916,18 @@ display:
             it.line(cx + 10, cy - 10, cx - 10, cy + 10, color);
             it.line(cx - 10, cy + 10, cx + 12, cy + 10, color);
             break;
+          case 9:
+            it.rectangle(cx - 10, cy - 8, 20, 22, color);
+            it.line(cx - 13, cy - 8, cx + 13, cy - 8, color);
+            it.line(cx - 4, cy - 12, cx + 4, cy - 12, color);
+            it.line(cx - 4, cy - 3, cx - 4, cy + 9, color);
+            it.line(cx + 4, cy - 3, cx + 4, cy + 9, color);
+            break;
+          case 10:
+            it.rectangle(cx - 14, cy - 13, 28, 8, color);
+            for (int k = 0; k < 4; ++k) it.line(cx - 12, cy - 4 + k * 4, cx + 12, cy - 4 + k * 4, color);
+            it.line(cx, cy + 12, cx, cy + 15, color);
+            break;
           default:
             it.circle(cx, cy, 14, color);
             it.filled_circle(cx, cy - 7, 2, color);
@@ -728,7 +937,7 @@ display:
       };
       if (id(ui).sleeping) {
         it.printf(160, 82, id(font_label), accent, TextAlign::TOP_CENTER, "Gute Nacht");
-        it.printf(160, 122, id(font_detail), white, TextAlign::TOP_CENTER, "Aufwecken: RESET / Strom neu");
+        it.printf(160, 122, id(font_detail), white, TextAlign::TOP_CENTER, "Aufwecken: Display beruehren");
         return;
       }
       if (id(ui).calibration_step >= 0) {
@@ -746,22 +955,29 @@ display:
       }
       const char *titles[] = {"Funktionen", "Stoppuhr", "Timer", "Temperatur",
                                "Datum / Uhrzeit", "Wetter Landshut", "Netzwerk",
-                               "Display", "Ruhezustand", "Systeminfo"};
+                               "Display", "Ruhezustand", "Systeminfo", "Schlaf",
+                               "Abfallkalender", "Rollos"};
       it.printf(10, 8, id(font_label), white, "%s", titles[id(ui).page]);
       if (id(ui).page == 0) {
+        it.rectangle(242, 3, 68, 28, border);
+        it.printf(276, 17, id(font_detail), accent, TextAlign::CENTER, "%s",
+                  id(ui).menu_page == 0 ? "1/2  >" : "<  2/2");
         if (id(timer_running) || id(timer_done))
-          it.printf(310, 12, id(font_detail), id(timer_done) ? alert : accent,
+          it.printf(236, 12, id(font_detail), id(timer_done) ? alert : accent,
                     TextAlign::TOP_RIGHT, "%s", id(timer_done) ? "FERTIG" : "TIMER AN");
         it.line(10, 33, 310, 33, border);
         for (int i = 0; i < 9; ++i) {
+          const int target = id(ui).menu_entry(id(ui).menu_page, i);
+          if (target == 0) continue;
+          const int kind = target <= 9 ? target - 1 : target - 2;
           const int x = 10 + (i % 3) * 102;
           const int y = 37 + (i / 3) * 65;
           it.filled_rectangle(x, y, 96, 58, tile);
           it.rectangle(x, y, 96, 58, border);
-          it.filled_rectangle(x, y, 96, 3, icon_colors[i]);
+          it.filled_rectangle(x, y, 96, 3, icon_colors[kind]);
           it.filled_circle(x + 48, y + 31, 20, Color(12, 25, 35));
-          draw_icon(i, x + 48, y + 30, icon_colors[i]);
-          if (i == 1 && (id(timer_running) || id(timer_done)))
+          draw_icon(kind, x + 48, y + 30, icon_colors[kind]);
+          if (kind == 1 && (id(timer_running) || id(timer_done)))
             it.filled_circle(x + 85, y + 12, 4, id(timer_done) ? alert : accent);
         }
         it.line(10, 232, 310, 232, border);
@@ -862,15 +1078,93 @@ display:
           if (dim > 0) snprintf(dim_label, sizeof(dim_label), "Abdunkeln nach %d s", dim);
           else snprintf(dim_label, sizeof(dim_label), "Abdunkeln: AUS");
           button(10, 118, 300, 34, dim_label, dim > 0 ? blue : muted);
-          button(10, 156, 300, 34, "Touch neu kalibrieren", accent);
-          button(10, 194, 300, 34, id(flipped) ? "Drehung: 270 Grad (tippen)" : "Drehung: 90 Grad (tippen)", accent);
+          button(10, 156, 146, 34, "Kalibrieren", accent);
+          button(164, 156, 146, 34, id(flipped) ? "Drehung 270" : "Drehung 90", accent);
+          button(10, 194, 300, 34, "Schlaf-Einstellungen  >", blue);
+          break;
+        }
+        case 10: {
+          const int after = static_cast<int>(id(sleep_after).state);
+          const int wake = static_cast<int>(id(wake_interval).state);
+          const bool blocked = id(sleep_block).state;
+          char l1[40], l2[40];
+          if (after > 0) snprintf(l1, sizeof(l1), "Deep Sleep nach %d s", after);
+          else snprintf(l1, sizeof(l1), "Deep Sleep: AUS");
+          snprintf(l2, sizeof(l2), "Aufwachen alle %d min", wake);
+          button(10, 42, 300, 34, l1, after > 0 ? blue : muted);
+          button(10, 80, 300, 34, l2, accent);
+          button(10, 118, 300, 34, blocked ? "Sleep verhindern: EIN" : "Sleep verhindern: AUS",
+                 blocked ? alert : muted);
+          button(10, 156, 300, 34, "Jetzt schlafen", alert);
+          it.printf(160, 200, id(font_detail), muted, TextAlign::TOP_CENTER,
+                    "Aufwecken: Display beruehren");
+          break;
+        }
+        case 11: {
+          const std::string *vals[] = {&id(waste_rest).state, &id(waste_gelb).state,
+                                       &id(waste_papier).state};
+          const char *names[] = {"Restmuell", "Gelber Sack", "Papier"};
+          const Color cols[] = {white, alert, blue};
+          for (int i = 0; i < 3; ++i) {
+            const int y = 42 + i * 62;
+            const std::string &s = *vals[i];
+            panel(10, y, 300, 56, cols[i]);
+            it.printf(22, y + 6, id(font_label), cols[i], "%s", names[i]);
+            int days = -1000;
+            if (s.size() >= 10 && s[4] == '-' && s[7] == '-') {
+              auto now = id(clock_time).now();
+              if (now.is_valid()) {
+                struct tm a = {}, b = {};
+                a.tm_year = atoi(s.c_str()) - 1900;
+                a.tm_mon = atoi(s.c_str() + 5) - 1;
+                a.tm_mday = atoi(s.c_str() + 8);
+                a.tm_hour = 12;
+                b.tm_year = now.year - 1900;
+                b.tm_mon = now.month - 1;
+                b.tm_mday = now.day_of_month;
+                b.tm_hour = 12;
+                days = static_cast<int>(std::lround(difftime(mktime(&a), mktime(&b)) / 86400.0));
+              }
+              it.printf(22, y + 32, id(font_detail), muted, "%c%c.%c%c.%.4s",
+                        s[8], s[9], s[5], s[6], s.c_str());
+            } else if (s.empty() || s == "unknown" || s == "unavailable") {
+              it.printf(22, y + 32, id(font_detail), muted, "keine Daten");
+            } else {
+              it.printf(22, y + 32, id(font_detail), white, "%.36s", s.c_str());
+            }
+            if (days != -1000) {
+              const Color c = days <= 1 ? alert : green;
+              if (days <= 0) it.printf(300, y + 10, id(font_label), c, TextAlign::TOP_RIGHT, "HEUTE");
+              else if (days == 1) it.printf(300, y + 10, id(font_label), c, TextAlign::TOP_RIGHT, "MORGEN");
+              else it.printf(300, y + 10, id(font_label), c, TextAlign::TOP_RIGHT, "in %d Tagen", days);
+            }
+          }
+          break;
+        }
+        case 12: {
+          const std::string *states[] = {&id(cover_1).state, &id(cover_2).state, &id(cover_3).state};
+          for (int i = 0; i < 3; ++i) {
+            const int y = 42 + i * 36;
+            const std::string &s = *states[i];
+            const char *label = s == "open" ? "offen" : s == "closed" ? "zu" :
+                                s == "opening" ? "faehrt auf" : s == "closing" ? "faehrt zu" : "--";
+            it.filled_rectangle(10, y, 126, 32, tile);
+            it.rectangle(10, y, 126, 32, border);
+            it.printf(16, y + 3, id(font_detail), white, "Rollo %d", i + 1);
+            it.printf(16, y + 17, id(font_detail), muted, "%s", label);
+            button(140, y, 85, 32, "Auf", green);
+            button(230, y, 80, 32, "Zu", alert);
+          }
+          button(10, 150, 145, 32, "Alle auf", green);
+          button(165, 150, 145, 32, "Alle zu", alert);
+          it.printf(160, 192, id(font_detail), muted, TextAlign::TOP_CENTER, "OG Arbeitszimmer");
           break;
         }
         case 8:
           panel(14, 46, 292, 125, alert);
           it.printf(160, 65, id(font_label), white, TextAlign::TOP_CENTER, "Wirklich schlafen?");
           it.printf(160, 109, id(font_detail), muted, TextAlign::TOP_CENTER, "Timer / Stoppuhr werden beendet.");
-          it.printf(160, 136, id(font_detail), alert, TextAlign::TOP_CENTER, "Aufwecken nur per RESET / Strom.");
+          it.printf(160, 136, id(font_detail), alert, TextAlign::TOP_CENTER, "Aufwecken: Display beruehren.");
           button(10, 188, 300, 42, "Jetzt schlafen", alert);
           break;
         case 9: {
